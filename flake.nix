@@ -4,7 +4,7 @@
   inputs = {
     # Keep this as an independent input so consumers can select another Clash
     # release with `--override-input clash-compiler ...`.
-    clash-compiler.url = "github:clash-lang/clash-compiler/v1.10.0";
+    clash-compiler.url = "github:clash-lang/clash-compiler/v1.10.1";
 
     # Custom surfer package with the command-mode
     # We do not make this follow clash' nixpkgs, as it requires a newer version of rustc
@@ -43,7 +43,6 @@
       systems = [
         "aarch64-darwin"
         "aarch64-linux"
-        "x86_64-darwin"
         "x86_64-linux"
       ];
 

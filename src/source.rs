@@ -1,4 +1,4 @@
-use crate::markdown::{Block, BlockKind, CodeBlock};
+use crate::blocks::{Block, BlockKind};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]

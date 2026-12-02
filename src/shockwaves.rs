@@ -1,10 +1,10 @@
 use crate::{
+    blocks::{Block, BlockKind},
     cache, command,
     config::Config,
-    markdown::{Block, BlockKind, CodeBlock},
     source,
 };
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use std::{fs, path::Path};
 
 #[derive(Debug)]

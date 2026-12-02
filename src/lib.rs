@@ -9,6 +9,7 @@ mod source;
 mod synthesis;
 mod shockwaves;
 mod builder_gen;
+mod blocks;
 
 use anyhow::Result;
 use config::Config;

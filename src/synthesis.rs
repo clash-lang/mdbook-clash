@@ -1,7 +1,7 @@
+use crate::blocks::Block;
 use crate::cache;
 use crate::command;
 use crate::config::Config;
-use crate::markdown::Block;
 use crate::source;
 use anyhow::{bail, Context, Result};
 use std::fs;

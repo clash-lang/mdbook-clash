@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::markdown::{BlockKind, HasGroup};
+use crate::blocks::{BlockKind, HasGroup};
 use crate::{doctest, markdown, netlist, shockwaves, source, synthesis};
 use anyhow::Result;
 use mdbook_preprocessor::book::{Book, BookItem, Chapter};
@@ -72,23 +72,12 @@ impl Processor {
                             }
                         }
                     }
-                    BlockKind::Surfer(surfer_block) => {
-                        dbg!((block.start, block.end, String::new()));
-                        let output = shockwaves::run(
-                            &self.config,
-                            &path,
-                            block,
-                            &definitions,
-                        )?;
+                    BlockKind::Surfer(_surfer_block) => {
+                        let output = shockwaves::run(&self.config, &path, block, &definitions)?;
                         let rendered_md = shockwaves::markdown(&self.config, &output);
                         edits.push((block.start, block.end, rendered_md))
-                    },
+                    }
                 }
-
-                // if let Some(shockwaves) = &code_block.attrs.shockwaves {
-                //     dbg!(&code_block.attrs.surfer_batch);
-                //     edits.push((block.end, block.end, rendered_md));
-                // }
             }
         }
 

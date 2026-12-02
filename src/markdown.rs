@@ -1,10 +1,32 @@
 use crate::blocks::{
-    Attributes, Block, BlockKind, CodeBlock, HasGroup, SurferBlockBuilder, SurferBlockParser,
+    Attributes, Block, BlockKind, CodeBlock, HasGroup, SurferBlockBuilder, SurferBlock,
     SurferBlockProperty,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use std::collections::HashMap;
+
+#[derive(Debug)]
+pub enum SurferBlockParser {
+    None,
+    Builder(SurferBlockBuilder),
+    Final(SurferBlock),
+}
+
+impl SurferBlockParser {
+    pub fn map_builder<F>(self, mapper: F) -> anyhow::Result<Self>
+    where
+        F: FnOnce(SurferBlockBuilder) -> anyhow::Result<SurferBlockBuilder>,
+    {
+        match self {
+            SurferBlockParser::None => Ok(self),
+            SurferBlockParser::Builder(surfer_block_builder) => {
+                Ok(Self::Builder(mapper(surfer_block_builder)?))
+            }
+            SurferBlockParser::Final(_) => Ok(self),
+        }
+    }
+}
 
 pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
     let mut blocks = Vec::new();

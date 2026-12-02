@@ -31,7 +31,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
     clash-shockwaves = {
-      url = "github:clash-lang/clash-shockwaves/nix-translator-build";
+      url = "github:clash-lang/clash-shockwaves";
       inputs.clash-compiler.follows = "clash-compiler";
     };
   };

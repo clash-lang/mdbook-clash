@@ -38,16 +38,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1790249032,
-        "narHash": "sha256-UmqKQa8jd0JY9qXTMBPLoVmw5c7ev9V9yzb7TLjQJoY=",
+        "lastModified": 1796213813,
+        "narHash": "sha256-r2yS3UGdisDETSxHs6pil1Q7I9o8Dcp7RmRBHd0xjcg=",
         "owner": "clash-lang",
         "repo": "clash-shockwaves",
-        "rev": "cf1ab0e9ef3b5ad6ec73932eca4db83ee34a3911",
+        "rev": "2a451e19563be47b81d3cc2be614c4ff0cdfcb00",
         "type": "github"
       },
       "original": {
         "owner": "clash-lang",
-        "ref": "nix-translator-build",
         "repo": "clash-shockwaves",
         "type": "github"
       }

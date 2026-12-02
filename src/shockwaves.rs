@@ -79,7 +79,7 @@ pub(crate) fn run(
     let shockwaves_vcd = bin_dir.join("waveform.vcd");
     // TODO: we don't do much of anything with the json, although the plugin needs it
     // Maybe we should add a check to see if it's there?
-    let shockwaves_json = bin_dir.join("waveform.json");
+    let _shockwaves_json = bin_dir.join("waveform.json");
     let image_dir = directory.join("images");
     let output_image = image_dir.join("render.png");
 

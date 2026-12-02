@@ -71,9 +71,13 @@
             '';
           };
           # clash = clashPackages.clash-ghc.ove;
-          shockwaves = clash-shockwaves.packages.${final.stdenv.hostPlatform.system}.${clashGhcVersion}.clash-shockwaves;
+          shockwaves =
+            clash-shockwaves.packages.${final.stdenv.hostPlatform.system}.${clashGhcVersion}.clash-shockwaves;
           doctest = final.haskell.lib.dontCheck (clashPackages.callCabal2nix "doctest" doctest-src { });
-          ghcWithDoctest = clashPackages.ghcWithPackages (_: [ doctest shockwaves ]);
+          ghcWithDoctest = clashPackages.ghcWithPackages (_: [
+            doctest
+            shockwaves
+          ]);
           mdbook-clash-doctest = clashPackages.callCabal2nix "mdbook-clash-doctest" ./doctest-driver {
             inherit doctest;
           };
@@ -140,10 +144,11 @@
         let
           pkgs = pkgsFor system;
         in
-        {
+        clash-shockwaves.packages.${system}
+        // {
           default = pkgs.mdbook-clash;
           inherit (pkgs) mdbook-clash mdbook-clash-doctest;
-        } // clash-shockwaves.packages.${system}
+        }
       );
 
       apps = forAllSystems (system: {

@@ -364,6 +364,9 @@ exit 17
     let ctx = make_context(temp.path(), &fake_clash);
     let book = || make_book("```haskell,clash\n>>> id 1\n1\n```");
 
+    // correct error line for extra inserted styles
+    let first_line = 1+include_str!("../assets/mdbook-clash.css").lines().count()+4;
+
     for _ in 0..2 {
         let err = ClashPreprocessor
             .run_with_test_doctest_command(&ctx, book(), vec![fake_doctest.display().to_string()])
@@ -373,7 +376,7 @@ exit 17
         assert!(err.contains("simulation-failed"), "{err}");
         assert!(!err.contains("generated:"), "{err}");
         assert!(!err.contains("command:"), "{err}");
-        assert!(err.contains("src/integration.md:1:1"), "{err}");
+        assert!(err.contains(&format!("src/integration.md:{first_line}:1")), "{err}");
     }
     assert_eq!(
         fs::read_to_string(calls)
@@ -1163,7 +1166,7 @@ decrement x = x - offset
     };
     assert!(!chapter.content.contains("group=counter hidden"));
     assert!(chapter.content.contains("offset = 1"));
-    assert_eq!(chapter.content.matches("[View full listing]").count(), 3);
+    assert_eq!(chapter.content.matches(">View full listing<").count(), 3);
     assert_eq!(
         chapter.content.matches("#mdbook-clash-listing-1").count(),
         3

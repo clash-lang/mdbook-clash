@@ -28,8 +28,8 @@ pub(crate) fn doctest(code: &str) -> Doctest<'_> {
     }
 }
 
-pub(crate) fn suffix_shockwave_main(block: &Block) -> Option<String> {
-    if let BlockKind::Surfer(shockwaves) = &block.kind {
+pub(crate) fn suffix_shockwaves_main(block: &Block) -> Option<String> {
+    if let BlockKind::Trace(shockwaves) = &block.kind {
         // TODO: support explicit CRE signals
         let cycle_start = shockwaves.cycle_start;
         let cycle_end = shockwaves.cycle_end;
@@ -78,12 +78,12 @@ pub(crate) fn assemble(blocks: &[&Block]) -> String {
         .map(|block| doctest(&block.code).definitions)
         .collect::<Vec<_>>()
         .join("\n\n");
-    let shockwave_blocks = blocks
+    let shockwaves_blocks = blocks
         .iter()
-        .filter_map(|block| suffix_shockwave_main(block))
+        .filter_map(|block| suffix_shockwaves_main(block))
         .collect::<Vec<String>>()
         .join("\n\n");
-    definitions.push_str(&shockwave_blocks);
+    definitions.push_str(&shockwaves_blocks);
     definitions
 }
 

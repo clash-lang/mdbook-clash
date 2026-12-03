@@ -64,7 +64,7 @@ pub(crate) fn run(
         "shockwaves",
         serde_json::json!({
             "source": source_text,
-            "shockwave": shockwaves,
+            "shockwaves": shockwaves,
             "clash": config.clash_cmd,
             "clash_fingerprint": command::fingerprint(&config.clash_cmd)?,
             "clash_args": config.clash_args,

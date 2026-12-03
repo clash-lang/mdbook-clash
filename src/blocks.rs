@@ -33,6 +33,7 @@ pub(crate) trait HasGroup {
 pub(crate) enum BlockKind {
     Code(CodeBlock),
     Surfer(SurferBlock),
+    Trace(TraceBlock),
 }
 
 impl HasGroup for BlockKind {
@@ -93,6 +94,20 @@ impl HasGroup for SurferBlock {
 auto_builder!(
     SurferBlock <- SurferBlockBuilder (SurferBlockProperty) =
         group (String) required("Do not know from what code block to monitor signals"),
+        vcd (String) required("Do not know VCD source"),
+        time_start (u32),
+        time_end (u32) required("Do not know which time to end viewport at"),
+        width (u32) required("Do not know image width"),
+        height (u32) required("Do not know image height"),
+        signals (Vec<String>) warn("No signals specified to monitor, an empty image will be generated"),
+        surfer_batch (Vec<String>),
+        override_default_style (Option<bool>)
+);
+
+// A variant of SurferBlock that explicitly traces signals.
+auto_builder!(
+    TraceBlock <- TraceBlockBuilder (TraceBlockProperty) =
+        group (String) required("Do not know from what code block to monitor signals"),
         cycle_start (u32) required("Do not know which cycle to start simulation from"),
         cycle_end (u32) required("Do not know which cycle to end simulation at"),
         width (u32) required("Do not know image width"),
@@ -107,4 +122,10 @@ impl SurferBlockBuilder {
         Self::default()
     }
 }
+impl TraceBlockBuilder {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+}
+
 

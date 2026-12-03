@@ -1,0 +1,9 @@
+
+/* Make "View full listing" links smaller, and remove the gap between code block and link */
+p.link-to-full-listing {
+    font-size: 0.8em;
+    margin-top: 0px;
+}
+pre:has(+ p.link-to-full-listing) {
+    margin-bottom: 0px;
+}

@@ -19,6 +19,11 @@ impl Processor {
     }
 
     fn chapter(&self, chapter: &mut Chapter) -> Result<()> {
+        // Insert a little bit of CSS for rendering custom features properly.
+        // This ends up in the main content, which isn't great, but preprocessors have
+        // limited access to the page.
+        chapter.content.insert_str(0,include_str!("../assets/mdbook-clash.css"));
+
         let path = chapter
             .path
             .as_deref()
@@ -35,7 +40,7 @@ impl Processor {
             let listing_link = unit[0].attrs.group.as_deref().map(|group| {
                 let anchor = format!("mdbook-clash-listing-{}", listings.len() + 1);
                 listings.push(source::listing(&anchor, group, &definitions));
-                format!("\n\n[View full listing](#{anchor})\n")
+                format!("\n\n<p class=\"link-to-full-listing\"><a href=\"#{anchor}\">View full listing</a></p>\n")
             });
 
             for block in unit {

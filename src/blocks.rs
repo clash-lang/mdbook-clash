@@ -83,12 +83,6 @@ pub(crate) struct Attributes {
     pub hidden: bool,
 }
 
-impl HasGroup for SurferBlock {
-    fn get_group(&self) -> Option<&str> {
-        Some(self.group.as_str())
-    }
-}
-
 // Creates the Surfer custom HTML tag (and the builder pattern to create a parser for it easily)
 // NOTE: this is NOT a doc comment, as the `auto_builder!` macro does not create comments as of now
 auto_builder!(
@@ -116,6 +110,17 @@ auto_builder!(
         surfer_batch (Vec<String>),
         override_default_style (Option<bool>)
 );
+
+impl HasGroup for SurferBlock {
+    fn get_group(&self) -> Option<&str> {
+        Some(self.group.as_str())
+    }
+}
+impl HasGroup for TraceBlock {
+    fn get_group(&self) -> Option<&str> {
+        Some(self.group.as_str())
+    }
+}
 
 impl SurferBlockBuilder {
     pub(crate) fn new() -> Self {

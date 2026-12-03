@@ -1,5 +1,6 @@
 use crate::config::Config;
-use crate::{doctest, markdown, netlist, source, synthesis};
+use crate::blocks::{BlockKind, HasGroup};
+use crate::{doctest, markdown, netlist, shockwaves, source, synthesis};
 use anyhow::Result;
 use mdbook_preprocessor::book::{Book, BookItem, Chapter};
 use std::path::Path;
@@ -32,34 +33,49 @@ impl Processor {
         for unit in markdown::units(&blocks) {
             doctest::run(&self.config, &path, &unit)?;
             let definitions = source::assemble(&unit);
-            let listing_link = unit[0].attrs.group.as_deref().map(|group| {
+            let listing_link = unit[0].get_group().map(|group| {
                 let anchor = format!("mdbook-clash-listing-{}", listings.len() + 1);
                 listings.push(source::listing(&anchor, group, &definitions));
                 format!("\n\n[View full listing](#{anchor})\n")
             });
 
             for block in unit {
-                let addition = if let Some(top_entity) = block.attrs.top_entity.as_deref() {
-                    let output =
-                        synthesis::run(&self.config, &path, block, &definitions, top_entity)?;
-                    if block.attrs.netlistsvg {
-                        netlist::run(&self.config, &path, block, &output)?
-                    } else {
-                        String::new()
+                match &block.kind {
+                    BlockKind::Code(code_block) => {
+                        let addition =
+                            if let Some(top_entity) = code_block.attrs.top_entity.as_deref() {
+                                let output = synthesis::run(
+                                    &self.config,
+                                    &path,
+                                    block,
+                                    &definitions,
+                                    top_entity,
+                                )?;
+                                if code_block.attrs.netlistsvg {
+                                    netlist::run(&self.config, &path, block, &output)?
+                                } else {
+                                    String::new()
+                                }
+                            } else {
+                                String::new()
+                            };
+                        if code_block.attrs.hidden {
+                            edits.push((block.start, block.end, addition));
+                        } else {
+                            let replacement = format!(
+                                "{}{}",
+                                listing_link.as_deref().unwrap_or_default(),
+                                addition
+                            );
+                            if !replacement.is_empty() {
+                                edits.push((block.end, block.end, replacement));
+                            }
+                        }
                     }
-                } else {
-                    String::new()
-                };
-                if block.attrs.hidden {
-                    edits.push((block.start, block.end, addition));
-                } else {
-                    let replacement = format!(
-                        "{}{}",
-                        listing_link.as_deref().unwrap_or_default(),
-                        addition
-                    );
-                    if !replacement.is_empty() {
-                        edits.push((block.end, block.end, replacement));
+                    BlockKind::Surfer(_surfer_block) => {
+                        let output = shockwaves::run(&self.config, &path, block, &definitions)?;
+                        let rendered_md = shockwaves::markdown(&self.config, &output);
+                        edits.push((block.start, block.end, rendered_md))
                     }
                 }
             }

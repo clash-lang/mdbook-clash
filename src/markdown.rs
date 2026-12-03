@@ -1,32 +1,102 @@
+use crate::blocks::{
+    Attributes, Block, BlockKind, CodeBlock, HasGroup, SurferBlockBuilder, SurferBlock,
+    SurferBlockProperty,
+};
 use anyhow::{anyhow, bail, Context, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 
-#[derive(Clone, Debug)]
-pub(crate) struct Block {
-    pub attrs: Attributes,
-    pub code: String,
-    pub index: usize,
-    pub line: usize,
-    pub start: usize,
-    pub end: usize,
+#[derive(Debug)]
+pub enum SurferBlockParser {
+    None,
+    Builder(SurferBlockBuilder),
+    Final(SurferBlock),
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Attributes {
-    pub group: Option<String>,
-    pub top_entity: Option<String>,
-    pub yosys: Vec<String>,
-    pub netlistsvg: bool,
-    pub hidden: bool,
+impl SurferBlockParser {
+    pub fn map_builder<F>(self, mapper: F) -> anyhow::Result<Self>
+    where
+        F: FnOnce(SurferBlockBuilder) -> anyhow::Result<SurferBlockBuilder>,
+    {
+        match self {
+            SurferBlockParser::None => Ok(self),
+            SurferBlockParser::Builder(surfer_block_builder) => {
+                Ok(Self::Builder(mapper(surfer_block_builder)?))
+            }
+            SurferBlockParser::Final(_) => Ok(self),
+        }
+    }
 }
 
 pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
     let mut blocks = Vec::new();
     let mut active: Option<(String, usize, String)> = None;
 
+    let mut surfer_integration = SurferBlockParser::None;
+    let mut surfer_start: Option<usize> = None;
+
     for (event, range) in Parser::new(content).into_offset_iter() {
         match event {
+            // The Html event gets fired for html block start, end and their contents
+            // So we need some internal state to keep track if we are inside of a <surfer> block or
+            // not
+            Event::Html(raw) => {
+                let html_tag = raw.trim();
+                // This does not handle nested <surfer> HTML tags, but just do not do that. Simple-as
+                enum SurferHtmlState<'a> {
+                    BeginBlock,
+                    Item(&'a str),
+                    EndBlock,
+                }
+
+                let html_state = match html_tag {
+                    "<surfer>" => SurferHtmlState::BeginBlock,
+                    "</surfer>" => SurferHtmlState::EndBlock,
+                    s @ _ => SurferHtmlState::Item(s),
+                };
+
+                let current_state = match html_state {
+                    SurferHtmlState::BeginBlock => {
+                        surfer_start = Some(range.start);
+                        Ok(SurferBlockParser::Builder(SurferBlockBuilder::new()))
+                    }
+                    SurferHtmlState::Item(item) => surfer_block(item, surfer_integration),
+                    SurferHtmlState::EndBlock => match surfer_integration {
+                        SurferBlockParser::None => {
+                            Err(anyhow!("</surfer> tag found, but no starting <surfer> tag"))
+                        }
+                        SurferBlockParser::Builder(surfer_block_builder) => {
+                            Ok(SurferBlockParser::Final(surfer_block_builder.try_into()?))
+                        }
+                        SurferBlockParser::Final(_) => Err(anyhow!(
+                            "Double </surfer> tags found with no matching <surfer> tag"
+                        )),
+                    },
+                };
+
+                let line = content[..range.end.min(content.len())]
+                    .bytes()
+                    .filter(|byte| *byte == b'\n')
+                    .count();
+
+                surfer_integration =
+                    current_state.map_err(|e| e.context(format!("at {source}:{line}:1",)))?;
+
+                if let SurferBlockParser::Final(surfer_block) = surfer_integration {
+                    let Some(start) = surfer_start else {
+                        bail!("Got into the situation where final tag is encountered without a starting surfer tag, earlier safeguards apparently failed, report this as a bug please :)")
+                    };
+
+                    blocks.push(Block {
+                        kind: BlockKind::Surfer(surfer_block),
+                        index: blocks.len() + 1,
+                        line: line,
+                        start: start,
+                        end: range.end,
+                    });
+                    surfer_integration = SurferBlockParser::None;
+                }
+            }
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                 active = Some((info.to_string(), range.start, String::new()));
             }
@@ -62,8 +132,7 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
                 }
 
                 blocks.push(Block {
-                    attrs,
-                    code,
+                    kind: BlockKind::Code(CodeBlock { attrs, code }),
                     index: blocks.len() + 1,
                     line,
                     start,
@@ -81,7 +150,7 @@ pub(crate) fn units(blocks: &[Block]) -> Vec<Vec<&Block>> {
     let mut units = Vec::<Vec<&Block>>::new();
     let mut groups = HashMap::<&str, usize>::new();
     for block in blocks {
-        if let Some(group) = block.attrs.group.as_deref() {
+        if let Some(group) = block.get_group() {
             let index = *groups.entry(group).or_insert_with(|| {
                 units.push(Vec::new());
                 units.len() - 1
@@ -92,6 +161,60 @@ pub(crate) fn units(blocks: &[Block]) -> Vec<Vec<&Block>> {
         }
     }
     units
+}
+
+fn surfer_block(
+    item: &str,
+    surfer_integration: SurferBlockParser,
+) -> anyhow::Result<SurferBlockParser> {
+    surfer_integration.map_builder(|builder| {
+        let (property, value) = match item.split_once("=").map(|(a, b)| (a.trim(), b.trim())) {
+            Some((key, value)) => (SurferBlockProperty::try_from(key)?, value),
+            None => bail!("Non-property being set in <surfer> block"),
+        };
+
+        macro_rules! parse_u32 {
+            ($prop:literal, $value:expr) => {
+                match $value.parse() {
+                    Ok(n) => n,
+                    Err(err) => {
+                        bail!(concat!($prop, " property is not a u32: {}"), err);
+                    }
+                }
+            };
+        }
+
+        macro_rules! parse_bool {
+            ($prop:literal, $value:expr) => {
+                match $value {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => {
+                        bail!(concat!($prop, " property is not a true/false"));
+                    }
+                }
+            };
+        }
+
+        Ok(match property {
+            SurferBlockProperty::Group => builder.with_group(value.to_string()),
+            SurferBlockProperty::CycleStart => {
+                builder.with_cycle_start(parse_u32!("cycle_start", value))
+            }
+            SurferBlockProperty::CycleEnd => builder.with_cycle_end(parse_u32!("cycle_end", value)),
+            SurferBlockProperty::Width => builder.with_width(parse_u32!("width", value)),
+            SurferBlockProperty::Height => builder.with_height(parse_u32!("height", value)),
+            SurferBlockProperty::Signals => {
+                builder.with_signals(value.split(",").map(|s| s.trim().to_string()).collect())
+            }
+            SurferBlockProperty::SurferBatch => {
+                builder.with_surfer_batch(value.split(",").map(|s| s.trim().to_string()).collect())
+            }
+            SurferBlockProperty::OverrideDefaultStyle => {
+                builder.with_override_default_style(parse_bool!("override_default_style", value))
+            }
+        })
+    })
 }
 
 fn attributes(info: &str) -> Result<Option<Attributes>> {
@@ -181,7 +304,14 @@ double x = x + x
 adder x y = x + y
 ~~~
 "#;
-        let blocks = blocks(content, "chapter.md").unwrap();
+        let blocks: Vec<CodeBlock> = blocks(content, "chapter.md")
+            .unwrap()
+            .into_iter()
+            .map(|block| match block.kind {
+                BlockKind::Code(code_block) => code_block,
+                BlockKind::Surfer(_surfer_block) => panic!("Not a code block!"),
+            })
+            .collect();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].attrs.top_entity, None);
         assert_eq!(blocks[1].attrs.top_entity.as_deref(), Some("adder"));

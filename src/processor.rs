@@ -22,7 +22,8 @@ impl Processor {
         // Insert a little bit of CSS for rendering custom features properly.
         // This ends up in the main content, which isn't great, but preprocessors have
         // limited access to the page.
-        chapter.content.insert_str(0,include_str!("../assets/mdbook-clash.css"));
+        let style = "<style>\n".to_string()+include_str!("../assets/mdbook-clash.css")+"\n</style>";
+        chapter.content.insert_str(0,&style);
 
         let path = chapter
             .path

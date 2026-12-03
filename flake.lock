@@ -8,7 +8,9 @@
         "ghc-typelits-extra": "ghc-typelits-extra",
         "ghc-typelits-knownnat": "ghc-typelits-knownnat",
         "ghc-typelits-natnormalise": "ghc-typelits-natnormalise",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": [
+          "nixpkgs"
+        ]
       },
       "locked": {
         "lastModified": 1787843053,
@@ -82,7 +84,9 @@
     },
     "flake-utils": {
       "inputs": {
-        "systems": "systems"
+        "systems": [
+          "systems"
+        ]
       },
       "locked": {
         "lastModified": 1731533236,
@@ -100,7 +104,7 @@
     },
     "flake-utils_2": {
       "inputs": {
-        "systems": "systems_2"
+        "systems": "systems"
       },
       "locked": {
         "lastModified": 1731533236,
@@ -117,7 +121,7 @@
     },
     "flake-utils_3": {
       "inputs": {
-        "systems": "systems_3"
+        "systems": "systems_2"
       },
       "locked": {
         "lastModified": 1731533236,
@@ -199,11 +203,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1782066154,
-        "narHash": "sha256-xvAC8QcV1y+I0RWyAniiLPNQzSyRjCQp7Wd68yOFDgc=",
+        "lastModified": 1796090349,
+        "narHash": "sha256-5srci57zsJ5GoJXaLjCpxTUI/D8FJTt+uDCcC4gMcC0=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "45dd7d3fb24b79355670982f665d1da7778135d8",
+        "rev": "478c8314389ef60a6286b825d8ab363ab62f73bd",
         "type": "github"
       },
       "original": {
@@ -234,11 +238,9 @@
         "clash-compiler": "clash-compiler",
         "clash-shockwaves": "clash-shockwaves",
         "doctest-src": "doctest-src",
-        "nixpkgs": [
-          "clash-compiler",
-          "nixpkgs"
-        ],
-        "surfer": "surfer"
+        "nixpkgs": "nixpkgs",
+        "surfer": "surfer",
+        "systems": "systems_3"
       }
     },
     "surfer": {
@@ -292,19 +294,16 @@
       }
     },
     "systems_3": {
+      "flake": false,
       "locked": {
-        "lastModified": 1681028828,
-        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
-        "owner": "nix-systems",
-        "repo": "default",
-        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
-        "type": "github"
+        "path": "./nix/systems",
+        "type": "path"
       },
       "original": {
-        "owner": "nix-systems",
-        "repo": "default",
-        "type": "github"
-      }
+        "path": "./nix/systems",
+        "type": "path"
+      },
+      "parent": []
     }
   },
   "root": "root",

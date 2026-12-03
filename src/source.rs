@@ -50,10 +50,11 @@ pub(crate) fn suffix_shockwave_main(block: &Block) -> Option<String> {
             .map(|signal_name| format!("\"{signal_name}\", "))
             .collect();
         let bundle_names = bundle_names_with_comma.trim_end_matches(", ");
+        let index = block.index;
         Some(format!(
             r#"
-main :: IO ()
-main = do
+main{index} :: IO ()
+main{index} = do
 {unwrapped_signals}
   vcddata <- Clash.Shockwaves.dumpVCD ({cycle_start}, {cycle_end}) (bundle ({bundle})) [ {bundle_names} ]
   case vcddata of

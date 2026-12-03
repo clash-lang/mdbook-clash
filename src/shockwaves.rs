@@ -114,7 +114,7 @@ pub(crate) fn run(
     clash_args.extend([
         module_path.display().to_string(),
         "-main-is".to_string(),
-        module,
+        format!("{}.main{}", module, block.index),
         "-outputdir".to_string(),
         bin_dir.display().to_string(),
         "-o".to_string(),

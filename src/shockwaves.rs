@@ -1,10 +1,10 @@
 use crate::{
-    blocks::{Block, BlockKind},
+    blocks::{Block, SurferAttributes},
     cache, command,
     config::Config,
     source,
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use std::{fs, path::Path};
 
 #[derive(Debug)]
@@ -43,6 +43,7 @@ pub(crate) fn run(
     config: &Config,
     chapter: &Path,
     block: &Block,
+    attr: &SurferAttributes,
     source_text: &str,
 ) -> Result<Output> {
     // Check if the shockwaves library is installed in the mdbook directory, if it is not then error
@@ -55,16 +56,12 @@ pub(crate) fn run(
         );
     }
 
-    let BlockKind::Surfer(shockwaves) = &block.kind else {
-        bail!("Tried using shockwaves integration with the wrong block kind",);
-    };
-
     let cache_key = cache::key(
         config,
         "shockwaves",
         serde_json::json!({
             "source": source_text,
-            "shockwaves": shockwaves,
+            "attributes": attr,
             "clash": config.clash_cmd,
             "clash_fingerprint": command::fingerprint(&config.clash_cmd)?,
             "clash_args": config.clash_args,
@@ -91,7 +88,7 @@ pub(crate) fn run(
         );
         return Ok(Output {
             cache_key,
-            images: vec![OutputImage::new(shockwaves.width, shockwaves.height)],
+            images: vec![OutputImage::new(attr.width, attr.height)],
         });
     }
     cache::reset(&directory)?;
@@ -120,19 +117,19 @@ pub(crate) fn run(
         "-o".to_string(),
         bin_exec.display().to_string(),
     ]);
-    let default_styling = "scope_add_recursive logic; item_compound_unfold_all; set_time_unit none; variable_list_width 150; set_visible_variable_values false";
+    let default_styling = "scope_add_recursive /; item_compound_unfold_all; set_time_unit none; variable_list_width 150; set_visible_variable_values false; zoom_fit";
     let surfer_args = vec![
         "-C".to_string(),
         format!(
-            "load_file {}; {}; zoom_to -1 {}; {}; save_image {}x{} {}",
+            "load_file {}; {}; {}; save_image {}x{} {}", // zoom_to -1 {};
             shockwaves_vcd.display().to_string(),
-            (shockwaves.override_default_style == Some(true))
+            (attr.override_default_style == true)
                 .then_some("")
                 .unwrap_or(default_styling),
-            shockwaves.cycle_end - shockwaves.cycle_start - 1,
-            shockwaves.surfer_batch.join(";"),
-            shockwaves.width,
-            shockwaves.height,
+            //0, // TODO: attr.cycle_end - shockwaves.cycle_start - 1, // questionable practices :/
+            attr.surfer_batch.join(";"),
+            attr.width,
+            attr.height,
             output_image.display().to_string()
         ),
         "oneshot".to_string(),
@@ -145,7 +142,7 @@ pub(crate) fn run(
     cache::commit(config, &directory, "shockwaves", &cache_key)?;
     Ok(Output {
         cache_key,
-        images: vec![OutputImage::new(shockwaves.width, shockwaves.height)],
+        images: vec![OutputImage::new(attr.width, attr.height)],
     })
 }
 

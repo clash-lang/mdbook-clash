@@ -44,10 +44,13 @@ module AdderExample where
 import Clash.Prelude
 ```
 
-```haskell,clash group=adder-example topEntity=adder yosys="proc;" netlistsvg
+```haskell,clash group=adder-example topEntity=adder
 adder :: Unsigned 8 -> Unsigned 8 -> Unsigned 8
 adder a b = a + b
 ```
+<?netlist parent=adder-example yosys="proc;"?>
+
+
 
 ```haskell,clash group=increment-example hidden
 module IncrementExample where

@@ -1,3 +1,4 @@
+mod attributes;
 mod cache;
 mod command;
 mod config;

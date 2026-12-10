@@ -1,4 +1,4 @@
-use crate::blocks::{Block, BlockKind};
+use crate::blocks::{Block};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -8,6 +8,22 @@ pub(crate) struct Doctest<'a> {
     pub line_offset: usize,
 }
 
+
+pub(crate) fn split_doctests(code: &str) -> (&str, Doctest<'_>) {
+    let mut offset = 0;
+    let mut tests = vec![];
+    let mut normal_code = None;
+    for (line_index, line) in code.split_inclusive('\n').enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with(">>>") || trimmed.starts_with("prop>") {
+            let prompt_len = if trimmed.starts_with(">>>") {3} else {5};
+            let expr = trimmed[prompt_len..].trim_start()
+        }
+
+        offset += line.len();
+    }
+    return (normal_code.unwrap_or_else(||code.trim_end_matches('\n')), tests)
+}
 pub(crate) fn doctest(code: &str) -> Doctest<'_> {
     let mut offset = 0;
     for (line_index, line) in code.split_inclusive('\n').enumerate() {
@@ -28,64 +44,64 @@ pub(crate) fn doctest(code: &str) -> Doctest<'_> {
     }
 }
 
-pub(crate) fn suffix_shockwaves_main(block: &Block) -> Option<String> {
-    if let BlockKind::Trace(shockwaves) = &block.kind {
-        // TODO: support explicit CRE signals
-        let cycle_start = shockwaves.cycle_start;
-        let cycle_end = shockwaves.cycle_end;
-        let unwrapped_signals: String = shockwaves.signals.iter().map(|signal_name| format!("  let {signal_name}_unwrapped__ = exposeClockResetEnable {signal_name} systemClockGen systemResetGen enableGen\n")).collect();
-        let bundle_with_comma: String = shockwaves
-            .signals
-            .iter()
-            .map(|signal_name| {
-                format!(
-                    "Clash.Shockwaves.traceSignal \"{signal_name}\" {signal_name}_unwrapped__, "
-                )
-            })
-            .collect();
-        let bundle = bundle_with_comma.trim_end_matches(", ");
-        let bundle_names_with_comma: String = shockwaves
-            .signals
-            .iter()
-            .map(|signal_name| format!("\"{signal_name}\", "))
-            .collect();
-        let bundle_names = bundle_names_with_comma.trim_end_matches(", ");
-        Some(format!(
-            r#"
-main :: IO ()
-main = do
-{unwrapped_signals}
-  vcddata <- Clash.Shockwaves.dumpVCD ({cycle_start}, {cycle_end}) (bundle ({bundle})) [ {bundle_names} ]
-  case vcddata of
-    Left msg -> error msg
-    Right (vcd, meta) -> do
-      Data.Text.IO.writeFile         "waveform.vcd"  vcd
-      Clash.Shockwaves.writeFileJSON "waveform.json" meta
-"#
-        ))
-    } else {
-        None
-    }
-}
+// pub(crate) fn suffix_shockwaves_main(block: &Block) -> Option<String> {
+//     if let BlockKind::Trace(shockwaves) = &block.kind {
+//         // TODO: support explicit CRE signals
+//         let cycle_start = shockwaves.cycle_start;
+//         let cycle_end = shockwaves.cycle_end;
+//         let unwrapped_signals: String = shockwaves.signals.iter().map(|signal_name| format!("  let {signal_name}_unwrapped__ = exposeClockResetEnable {signal_name} systemClockGen systemResetGen enableGen\n")).collect();
+//         let bundle_with_comma: String = shockwaves
+//             .signals
+//             .iter()
+//             .map(|signal_name| {
+//                 format!(
+//                     "Clash.Shockwaves.traceSignal \"{signal_name}\" {signal_name}_unwrapped__, "
+//                 )
+//             })
+//             .collect();
+//         let bundle = bundle_with_comma.trim_end_matches(", ");
+//         let bundle_names_with_comma: String = shockwaves
+//             .signals
+//             .iter()
+//             .map(|signal_name| format!("\"{signal_name}\", "))
+//             .collect();
+//         let bundle_names = bundle_names_with_comma.trim_end_matches(", ");
+//         Some(format!(
+//             r#"
+// main :: IO ()
+// main = do
+// {unwrapped_signals}
+//   vcddata <- Clash.Shockwaves.dumpVCD ({cycle_start}, {cycle_end}) (bundle ({bundle})) [ {bundle_names} ]
+//   case vcddata of
+//     Left msg -> error msg
+//     Right (vcd, meta) -> do
+//       Data.Text.IO.writeFile         "waveform.vcd"  vcd
+//       Clash.Shockwaves.writeFileJSON "waveform.json" meta
+// "#
+//         ))
+//     } else {
+//         None
+//     }
+// }
 
-pub(crate) fn assemble(blocks: &[&Block]) -> String {
-    let mut definitions = blocks
-        .iter()
-        .filter_map(|block| match &block.kind {
-            BlockKind::Code(code_block) => Some(code_block),
-            BlockKind::Surfer(_) => None,
-        })
-        .map(|block| doctest(&block.code).definitions)
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let shockwaves_blocks = blocks
-        .iter()
-        .filter_map(|block| suffix_shockwaves_main(block))
-        .collect::<Vec<String>>()
-        .join("\n\n");
-    definitions.push_str(&shockwaves_blocks);
-    definitions
-}
+// pub(crate) fn assemble(blocks: &[&Block]) -> String {
+//     let mut definitions = blocks
+//         .iter()
+//         .filter_map(|block| match &block.kind {
+//             BlockKind::Code(code_block) => Some(code_block),
+//             BlockKind::Surfer(_) => None,
+//         })
+//         .map(|block| doctest(&block.code).definitions)
+//         .collect::<Vec<_>>()
+//         .join("\n\n");
+//     let shockwaves_blocks = blocks
+//         .iter()
+//         .filter_map(|block| suffix_shockwaves_main(block))
+//         .collect::<Vec<String>>()
+//         .join("\n\n");
+//     definitions.push_str(&shockwaves_blocks);
+//     definitions
+// }
 
 pub(crate) fn module_name(source: &str) -> String {
     source
@@ -111,19 +127,26 @@ pub(crate) fn module_path(directory: &Path, module: &str) -> PathBuf {
     path
 }
 
-pub(crate) fn listing(anchor: &str, group: &str, source: &str) -> String {
+pub(crate) fn listing(anchor: &str, title: &str, source: &str) -> String {
+    let title = title
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    let fenced_code = code(source);
+    format!(
+        "\n<a id=\"{anchor}\"></a>\n\n### Code listing <code>{title}</code>\n{fenced_code}"
+    )
+}
+
+pub(crate) fn code(source: &str) -> String {
     let longest = source.chars().fold((0, 0), |(longest, current), ch| {
         let current = if ch == '`' { current + 1 } else { 0 };
         (longest.max(current), current)
     });
     let fence = "`".repeat(longest.0.max(2) + 1);
-    let group = group
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;");
     format!(
-        "\n<a id=\"{anchor}\"></a>\n\n### Group <code>{group}</code>\n\n{fence}haskell\n{source}\n{fence}\n"
+        "\n{fence}haskell\n{source}\n{fence}\n"
     )
 }
 

@@ -1,7 +1,7 @@
 use crate::cache;
 use crate::command;
 use crate::config::Config;
-use crate::blocks::{Block, BlockKind};
+use crate::blocks::{Block, NetlistAttributes};
 use crate::synthesis;
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -11,12 +11,9 @@ pub(crate) fn run(
     config: &Config,
     chapter: &Path,
     block: &Block,
+    attr: &NetlistAttributes,
     synthesis: &synthesis::Output,
 ) -> Result<String> {
-    let BlockKind::Code(code_block) = &block.kind else {
-        bail!("Tried using netlist generation with the wrong block kind",);
-    };
-
     let key = cache::key(
         config,
         "netlistsvg",
@@ -24,7 +21,7 @@ pub(crate) fn run(
             "synthesis": synthesis.cache_key,
             "synthesis_output": synthesis.output_hash,
             "top_component": synthesis.top_component,
-            "yosys_commands": code_block.attrs.yosys,
+            "yosys_commands": attr.yosys,
             "yosys": config.yosys_cmd,
             "yosys_fingerprint": command::fingerprint(&config.yosys_cmd)?,
             "netlistsvg": config.netlistsvg_cmd,
@@ -60,7 +57,7 @@ pub(crate) fn run(
     fs::write(
         &script_path,
         yosys_script(
-            &code_block.attrs.yosys,
+            &attr.yosys,
             &verilog,
             &synthesis.top_component,
             &json_path,

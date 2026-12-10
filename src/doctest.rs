@@ -1,32 +1,32 @@
 use crate::cache;
 use crate::command;
 use crate::config::Config;
-use crate::blocks::{Block, BlockKind};
+use crate::blocks::{Block};
 use crate::source;
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
 
 pub(crate) fn run(config: &Config, chapter: &Path, blocks: &[&Block]) -> Result<()> {
-    let tests = blocks
-        .iter()
-        .copied()
-        .filter_map(|block| match &block.kind {
-            BlockKind::Code(code_block) => Some((block, code_block)),
-            BlockKind::Surfer(_) => None,
-        })
-        .filter(|(_, code_block)| !source::doctest(&code_block.code).transcript.is_empty())
-        .collect::<Vec<_>>();
+    let tests: Vec<Block> = todo!(); //blocks
+        // .iter()
+        // .copied()
+        // .filter_map(|block| todo!() /*match &block.kind {
+        //     BlockKind::Code(code_block) => Some((block, code_block)),
+        //     BlockKind::Surfer(_) => None,
+        // }*/)
+        // .filter(|(_, code_block)| !source::doctest(&code_block.code).transcript.is_empty())
+        // .collect::<Vec<_>>();
     if tests.is_empty() {
         return Ok(());
     }
 
-    let module_source = source::assemble(blocks);
+    let module_source: String = todo!(); //source::assemble(blocks);
     let module_name = source::module_name(&module_source);
     let documents = tests
         .iter()
-        .map(|(block, code_block)| {
-            let document = source::doctest(&code_block.code);
+        .map(|block| {
+            let document = source::doctest(&block.code);
             serde_json::json!({
                 "block": block.index,
                 "line": block.line + document.line_offset,
@@ -70,8 +70,8 @@ pub(crate) fn run(config: &Config, chapter: &Path, blocks: &[&Block]) -> Result<
     args.push(module_name);
     args.push(module_path.display().to_string());
 
-    for (block, code_block) in tests {
-        let document = source::doctest(&code_block.code);
+    for block in tests {
+        let document = source::doctest(&block.code);
         let path = directory.join(format!("doctest-{}.txt", block.index));
         fs::write(&path, document.transcript)
             .with_context(|| format!("failed to write {}", path.display()))?;

@@ -1,7 +1,9 @@
 //use crate::builder_gen::*;
-use crate::attributes::RawAttributes;
-use anyhow::{anyhow, Result};
+use crate::attributes::{RawAttributes, simple_list};
+use crate::source;
+use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
+use std::path::PathBuf;
 
 /// Standard 'block' of *something*, this may be a code block, or a custom HTML tag
 #[derive(Clone, Debug)]
@@ -13,6 +15,7 @@ pub(crate) struct Block {
 
     // code
     pub code: String,
+    pub code_block: Option<String>, // code to be displayed
 
     // structure
     pub parent: Option<usize>, // index of the parent block, if any
@@ -20,7 +23,6 @@ pub(crate) struct Block {
 
     // what to do with this block
     pub generated: bool, // whether to tread this block as generated code
-    pub hidden: bool, // whether or not to hide this block (typically the same as generated)
     pub actions: Vec<Action>, // actions to be performed
     pub listing: Option<(String,String)>, // (anchor,title) listing to generate
     pub in_listings: Vec<(String,String)>, // listing (anchor,title) the block is a part of
@@ -29,21 +31,28 @@ pub(crate) struct Block {
 }
 
 impl Block {
-    pub fn new(code: String, line: usize, start: usize, end: usize, index: usize, attr: Attributes, generated: bool, actions: Vec<Action>) -> Self {
+    pub fn new(code: String, code_block: Option<String>, line: usize, start: usize, end: usize, index: usize, attr: Attributes, actions: Vec<Action>) -> Self {
+        // log::warn!("new block with code:\n{code}");
+        let generated = code_block.is_none();
+        //let x = 
         Self {
             code,
+            code_block,
             line,
             start,
             end,
             index,
             parent: None,
             attr,
-            generated: generated,
-            hidden: generated,
+            generated,
             actions: actions,
             listing: None,
             in_listings: vec![],
         }
+        //;
+        // log::info!("new block: {x:?}");
+        //x
+
     }
 }
 
@@ -51,7 +60,7 @@ impl Block {
 pub(crate) enum Action {
     Compile, // compile but do not run anything
     Run(String), // run a function (probably main)
-    Eval(String,String), // evaluate an expression and match against the result
+    Eval(usize,Vec<source::DocTest>), // evaluate an expression at a line number and match against the result
     Verilog(String), // compile to verilog
     Netlist(NetlistAttributes), // render a netlist
     Surfer(SurferAttributes), // render a waveform in vcd
@@ -113,6 +122,8 @@ pub(crate) fn code_attr(attr: &mut RawAttributes) -> Result<CodeAttributes> {
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct SurferAttributes {
+    pub main: Option<String>,
+    pub vcd: Option<PathBuf>,
     pub signals: Vec<String>,
     pub time_start: u32,
     pub time_end: Option<u32>,
@@ -123,18 +134,37 @@ pub(crate) struct SurferAttributes {
 }
 
 pub(crate) fn surfer_attr(attr: &mut RawAttributes) -> Result<SurferAttributes> {
-    let signals: Vec<String> = attr.extract("signals")?.ok_or_else(||anyhow!("Waveform requires a signal list"))?;
+    let signals: Vec<String> = simple_list(&attr.extract::<String>("signals")?.ok_or_else(||anyhow!("Waveform requires a signal list"))?);
+    if signals.is_empty() {
+        bail!("Signal list must not be empty")
+    }
     let default_height = 30+35*signals.len() as u32;
     Ok(SurferAttributes {
+        main: attr.extract("main")?,
+        vcd: attr.extract("vcd")?,
         signals: signals,
         time_start: attr.extract("time_start")?.unwrap_or(0),
         time_end: attr.extract("time_end")?,
         width: attr.extract("width")?.unwrap_or(1000),
-        height: attr.extract("height")?.unwrap_or(default_height), // lousy estimate when subsignals are involved
+        height: attr.extract("height")?.unwrap_or(default_height), // lousy estimate when subsignals are involved :(
         surfer_batch: attr.extract("batch")?.unwrap_or_else(|| vec![]),
         override_default_style: attr.extract("override_style")?.unwrap_or(false),
     })
 }
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct TraceAttributes {
+    pub cycle_start: u32,
+    pub cycle_end: u32,
+}
+
+pub(crate) fn trace_attr(attr: &mut RawAttributes) -> Result<TraceAttributes> {
+    Ok(TraceAttributes {
+        cycle_start: attr.extract("cycle_start")?.unwrap_or(0),
+        cycle_end: attr.extract("cycle_end")?.ok_or_else(|| anyhow!("trace requires cycle_end"))?,
+    })
+}
+
 
 #[derive(Clone, Debug)]
 pub(crate) struct NetlistAttributes {

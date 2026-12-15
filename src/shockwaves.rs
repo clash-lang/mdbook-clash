@@ -1,82 +1,82 @@
 use crate::{
-    blocks::{Block, SurferAttributes},
-    cache, command,
+    blocks::SurferAttributes,
+    cache,
+    command, command::ExitOk,
     config::Config,
-    source,
+    runhs,
 };
-use anyhow::{Context, Result};
-use std::{fs, path::Path};
+use anyhow::{bail, Context, Result};
+use std::fs;
+use std::path::{Path,PathBuf};
 
 #[derive(Debug)]
 pub(crate) struct OutputImage {
-    pub file_path: String,
+    pub file_path: PathBuf,
     pub resolution: (u32, u32),
 }
 
 impl OutputImage {
-    pub fn new(width: u32, height: u32) -> Self {
+    pub fn new(path: PathBuf, width: u32, height: u32) -> Self {
         Self {
-            file_path: "images/render.png".to_string(),
+            file_path: path,
             resolution: (width, height),
         }
     }
 
-    pub fn markdown(&self, config: &Config, cache_key: &str) -> String {
-        let directory = cache::directory(config, "shockwaves", cache_key);
-        let image_path = directory.join(&self.file_path);
-        format!(
-            r#"<img src="{}" width="{}" height="{}">"#,
-            image_path.display().to_string(),
-            self.resolution.0,
-            self.resolution.1
-        )
-    }
+    // pub fn markdown(&self, config: &Config, cache_key: &str) -> String {
+    //     let directory = cache::directory(config, "shockwaves", cache_key);
+    //     let image_path = directory.join(&self.file_path);
+    //     format!(
+    //         r#"<img src="{}" width="{}" height="{}">"#,
+    //         image_path.display().to_string(),
+    //         self.resolution.0,
+    //         self.resolution.1
+    //     )
+    // }
 }
 
 #[derive(Debug)]
 pub(crate) struct Output {
     pub cache_key: String,
-    pub images: Vec<OutputImage>,
+    pub images: Vec<OutputImage>, //TODO: why is this a vector?
 }
 
 pub(crate) fn run(
     config: &Config,
     chapter: &Path,
-    block: &Block,
+    line: usize,
     attr: &SurferAttributes,
-    source_text: &str,
+    main: &runhs::Output,
 ) -> Result<Output> {
     // Check if the shockwaves library is installed in the mdbook directory, if it is not then error
     // By enforcing that the wasm version is in the project root, we prevent cases where individual
     // people have different libraries installed
-    if let Err(e) = std::fs::read(".surfer/translators/surfer_shockwaves.wasm") {
-        let e: anyhow::Error = e.into();
-        return Err(
-            e.context("Could not read surfer_shockwaves.wasm library file, is it installed?")
-        );
-    }
+    // if let Err(e) = std::fs::read(".surfer/translators/surfer_shockwaves.wasm") { //TODO surfer can find it, so this link is probably relative to the wrong place
+    //     let e: anyhow::Error = e.into();
+    //     return Err(
+    //         e.context("Could not read surfer_shockwaves.wasm library file, is it installed?")
+    //     );
+    // }
 
     let cache_key = cache::key(
         config,
         "shockwaves",
         serde_json::json!({
-            "source": source_text,
+            "main": main.cache_key,
+            "main_output": main.output_hash,
             "attributes": attr,
-            "clash": config.clash_cmd,
-            "clash_fingerprint": command::fingerprint(&config.clash_cmd)?,
-            "clash_args": config.clash_args,
-            "surfer": config.clash_cmd,
+            "surfer": config.clash_cmd, // TODO this seems incorrect
             "surfer_fingerprint": command::fingerprint(&config.surfer_cmd)?,
         }),
     )?;
 
     let directory = cache::directory(config, "shockwaves", &cache_key);
     let _lock = cache::lock(&directory)?;
-    let bin_dir = directory.join("bin");
-    let shockwaves_vcd = bin_dir.join("waveform.vcd");
+
+    let vcd = main.run_dir.join(attr.vcd.clone().unwrap_or_else(|| PathBuf::from("waveform.vcd")));
     // TODO: we don't do much of anything with the json, although the plugin needs it
     // Maybe we should add a check to see if it's there?
-    let _shockwaves_json = bin_dir.join("waveform.json");
+    // let _shockwaves_json = shockwaves_vcd.(transform to json);
     let image_dir = directory.join("images");
     let output_image = image_dir.join("render.png");
 
@@ -84,45 +84,29 @@ pub(crate) fn run(
         log::info!(
             "shockwaves cache hit for {}:{}",
             config.display_path(chapter),
-            block.line
+            line
         );
         return Ok(Output {
             cache_key,
-            images: vec![OutputImage::new(attr.width, attr.height)],
+            images: vec![OutputImage::new(output_image,attr.width, attr.height)],
         });
     }
     cache::reset(&directory)?;
 
-    let module = source::module_name(source_text);
-    let module_path = source::module_path(&directory.join("src"), &module);
-    log::info!("Module path {module_path:?} (module: {module:?})");
-    fs::create_dir_all(module_path.parent().expect("module has a parent"))
-        .with_context(|| format!("failed to create source directory for {module}"))?;
-    fs::create_dir_all(&bin_dir)
-        .with_context(|| format!("failed to create {}", bin_dir.display()))?;
+    // check that vcd exists
+    if !vcd.exists() {
+        bail!("VCD file does not exist")
+    }
+
     fs::create_dir_all(&image_dir)
-        .with_context(|| format!("failed to create image directory {}", image_dir.display()))?;
-    fs::write(&module_path, source_text)
-        .with_context(|| format!("failed to write {}", module_path.display()))?;
+        .with_context(|| format!("failed to create image directory"))?;
 
-    let bin_exec = bin_dir.join(&module);
-
-    let mut clash_args = config.clash_args.clone();
-    clash_args.extend([
-        module_path.display().to_string(),
-        "-main-is".to_string(),
-        module,
-        "-outputdir".to_string(),
-        bin_dir.display().to_string(),
-        "-o".to_string(),
-        bin_exec.display().to_string(),
-    ]);
-    let default_styling = "scope_add_recursive /; item_compound_unfold_all; set_time_unit none; variable_list_width 150; set_visible_variable_values false; zoom_fit";
+    let default_styling = "scope_add_recursive logic; item_compound_unfold_all; set_time_unit none; variable_list_width 150; set_visible_variable_values false; zoom_fit";
     let surfer_args = vec![
         "-C".to_string(),
         format!(
             "load_file {}; {}; {}; save_image {}x{} {}", // zoom_to -1 {};
-            shockwaves_vcd.display().to_string(),
+            vcd.display().to_string(),
             (attr.override_default_style == true)
                 .then_some("")
                 .unwrap_or(default_styling),
@@ -135,23 +119,43 @@ pub(crate) fn run(
         "oneshot".to_string(),
     ];
 
-    command::run_and_display(&config.clash_cmd, &clash_args, None)?;
-    command::run_and_display(&vec![bin_exec.display().to_string()], &[], Some(bin_dir))?;
-    command::run_and_display(&config.surfer_cmd, &surfer_args, None)?;
+    command::run_and_display(&config.surfer_cmd, &surfer_args, None)?.exit_ok()?;
+
+    if !output_image.exists() {
+        bail!("Failed to generate waveform image")
+    }
 
     cache::commit(config, &directory, "shockwaves", &cache_key)?;
     Ok(Output {
         cache_key,
-        images: vec![OutputImage::new(attr.width, attr.height)],
+        images: vec![OutputImage::new(output_image,attr.width, attr.height)],
     })
 }
 
-pub(crate) fn markdown(config: &Config, output: &Output) -> String {
+pub(crate) fn markdown(config: &Config, chapter: &Path, output: &Output) -> Result<String> {
     let cache_key = &output.cache_key;
-    output
+    Ok(output
         .images
         .iter()
-        .map(|image| image.markdown(config, cache_key))
-        .collect::<Vec<_>>()
+        .map(|image| {
+            let rel_path = PathBuf::new()
+                .join("generated")
+                .join(chapter.parent().expect("chapter has parent"))
+                .join(format!("sw_{cache_key}.png"));
+            let path = config.root
+                .join(&config.book_source)
+                .join(&rel_path);
+            log::warn!("Copying image {:?} to {:?} based on chapter {:?}",image.file_path,path,chapter);
+
+            fs::create_dir_all(path.parent().unwrap()).with_context(|| format!("Failed to create folder for {:?}",path))?;
+            fs::copy(&image.file_path,&path).with_context(|| format!("Failed to copy image from {:?} to {:?}",image.file_path,path))?; // copy file
+            Ok(format!(
+                "<img src=\"{}\" width=\"{}\">\n", // do not set height, or the image might end up squashed!
+                rel_path.display().to_string(),
+                image.resolution.0
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?
         .join("\n\n")
+    )
 }

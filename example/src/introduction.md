@@ -15,6 +15,8 @@ standaloneIncrement value = value + 1
 
 >>> standaloneIncrement 7
 8
+>>> standaloneIncrement 8
+9
 ```
 
 ## Grouped blocks
@@ -48,7 +50,8 @@ import Clash.Prelude
 adder :: Unsigned 8 -> Unsigned 8 -> Unsigned 8
 adder a b = a + b
 ```
-<?netlist parent=adder-example yosys="proc;"?>
+
+<?netlist parent=adder-example yosys="proc;" topentity=adder ?>
 
 
 
@@ -139,23 +142,21 @@ decrementing = register 0 (register 0 (decrementing - 1))
 
 All signals here can be simulated, captured and then displayed:
 
-<surfer>
-    group = shockwaves_surfer
-    cycle_start = 0
-    cycle_end = 10
-    width = 800
-    height = 150
-    signals = incrementing, decrementing, constant_signal
-</surfer>
+<? trace
+    cycle_end=10
+    parent=shockwaves_surfer
+    width=800
+    height=150
+    signals="incrementing decrementing constant_signal"
+?>
 
 Not all signals have to be used, you may specify which signals you want to capture and display, as
-well as at which cycle. Take the `incrementing` signal at cycles 15 to 30.
+well as at which cycle. Take only the `incrementing` signal.
 
-<surfer>
-    group = shockwaves_surfer
-    cycle_start = 15
-    cycle_end = 30
-    width = 800
-    height = 150
-    signals = incrementing
-</surfer>
+<? trace
+    cycle_end=15
+    parent=shockwaves_surfer
+    width=800
+    height=150
+    signals=incrementing
+?>

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -67,4 +67,17 @@ fn find_on_path(program: &Path) -> Option<PathBuf> {
             .map(|directory| directory.join(program))
             .find(|candidate| candidate.is_file())
     })
+}
+
+pub(crate) trait ExitOk {
+    fn exit_ok(self) -> Result<Self> where Self:Sized;
+}
+
+impl ExitOk for Output {
+    fn exit_ok(self) -> Result<Self> {
+        if self.status.code() != Some(0) {
+            bail!("Command failed with exit status {}\nSTDOUT:\n{}\nSTERR:\n{}",self.status,String::from_utf8_lossy(&self.stdout),String::from_utf8_lossy(&self.stderr))
+        }
+        Ok(self)
+    }
 }

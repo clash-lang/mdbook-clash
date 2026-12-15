@@ -1,48 +1,88 @@
-use crate::blocks::{Block};
+use crate::blocks::{TraceAttributes};
 use std::path::{Path, PathBuf};
+use serde::Serialize;
 
-#[derive(Debug)]
-pub(crate) struct Doctest<'a> {
-    pub definitions: &'a str,
-    pub transcript: &'a str,
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct DocTest {
+    pub transcript: String,
     pub line_offset: usize,
 }
 
 
-pub(crate) fn split_doctests(code: &str) -> (&str, Doctest<'_>) {
-    let mut offset = 0;
-    let mut tests = vec![];
-    let mut normal_code = None;
-    for (line_index, line) in code.split_inclusive('\n').enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with(">>>") || trimmed.starts_with("prop>") {
-            let prompt_len = if trimmed.starts_with(">>>") {3} else {5};
-            let expr = trimmed[prompt_len..].trim_start()
-        }
+pub(crate) fn split_doctests(code: &str) -> (&str, Vec<DocTest>) {
+    fn _split_doctests(code: &str, line_offset: usize, skip_first: bool) -> (&str, Vec<DocTest>) {
+        let mut offset = 0;
 
-        offset += line.len();
-    }
-    return (normal_code.unwrap_or_else(||code.trim_end_matches('\n')), tests)
-}
-pub(crate) fn doctest(code: &str) -> Doctest<'_> {
-    let mut offset = 0;
-    for (line_index, line) in code.split_inclusive('\n').enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with(">>>") || trimmed.starts_with("prop>") {
-            return Doctest {
-                definitions: code[..offset].trim_end_matches('\n'),
-                transcript: &code[offset..],
-                line_offset: line_index + 1,
-            };
+        for (line_index, line) in code.split_inclusive('\n').enumerate() {
+            let trimmed = line.trim_start();
+            if (line_index!=0 || !skip_first) && (trimmed.starts_with(">>>") || trimmed.starts_with("prop>")) {
+                let (test,mut tests) = _split_doctests(&code[offset..],line_offset+line_index,true);
+                tests.insert(0,DocTest{transcript: test.to_string(), line_offset: line_offset+line_index+1});
+                return (code[..offset].trim_end_matches('\n'), tests);
+            }
+            offset += line.len();
         }
-        offset += line.len();
+        (code.trim_end_matches('\n'), vec![])
     }
-    Doctest {
-        definitions: code.trim_end_matches('\n'),
-        transcript: "",
-        line_offset: 0,
-    }
+
+    _split_doctests(code,0,false)
 }
+
+// pub(crate) fn doctest(code: &str) -> Doctest<'_> {
+//     let mut offset = 0;
+//     for (line_index, line) in code.split_inclusive('\n').enumerate() {
+//         let trimmed = line.trim_start();
+//         if trimmed.starts_with(">>>") || trimmed.starts_with("prop>") {
+//             return Doctest {
+//                 definitions: code[..offset].trim_end_matches('\n'),
+//                 transcript: &code[offset..],
+//                 line_offset: line_index + 1,
+//             };
+//         }
+//         offset += line.len();
+//     }
+//     Doctest {
+//         definitions: code.trim_end_matches('\n'),
+//         transcript: "",
+//         line_offset: 0,
+//     }
+// }
+
+pub(crate) fn trace_code(signals: &[String], attr: &TraceAttributes) -> String {
+    let unwrapped_signals: String = signals.iter().map(|signal_name| format!("  let {signal_name}_unwrapped__ = exposeClockResetEnable {signal_name} systemClockGen systemResetGen enableGen\n")).collect();
+    let bundle_with_comma: String = signals
+        .iter()
+        .map(|signal_name| {
+            format!(
+                "Clash.Shockwaves.traceSignal \"{signal_name}\" {signal_name}_unwrapped__, "
+            )
+        })
+        .collect();
+    let bundle = bundle_with_comma.trim_end_matches(", ");
+    let bundle_names_with_comma: String = signals
+        .iter()
+        .map(|signal_name| format!("\"{signal_name}\", "))
+        .collect();
+    let bundle_names = bundle_names_with_comma.trim_end_matches(", ");
+    
+    let cycle_start = attr.cycle_start;
+    let cycle_end = attr.cycle_end;
+
+    format!(
+        r#"
+trace_main :: IO ()
+trace_main = do
+{unwrapped_signals}
+  vcddata <- Clash.Shockwaves.dumpVCD ({cycle_start}, {cycle_end}) (bundle ({bundle})) [ {bundle_names} ]
+  case vcddata of
+    Left msg -> error msg
+    Right (vcd, meta) -> do
+      Data.Text.IO.writeFile         "waveform.vcd"  vcd
+      Clash.Shockwaves.writeFileJSON "waveform.json" meta
+"#
+    )
+}
+
 
 // pub(crate) fn suffix_shockwaves_main(block: &Block) -> Option<String> {
 //     if let BlockKind::Trace(shockwaves) = &block.kind {
@@ -145,6 +185,7 @@ pub(crate) fn code(source: &str) -> String {
         (longest.max(current), current)
     });
     let fence = "`".repeat(longest.0.max(2) + 1);
+    let source = source.trim_end();
     format!(
         "\n{fence}haskell\n{source}\n{fence}\n"
     )

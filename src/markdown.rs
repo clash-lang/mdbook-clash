@@ -1,14 +1,16 @@
 use crate::blocks::{
-    Block, Action,
-    block_attr, code_attr, surfer_attr, netlist_attr,
+    Block, Attributes, Action,
+    block_attr, code_attr, surfer_attr, trace_attr, netlist_attr,
 };
 use crate::attributes::{RawAttributes, parse_attributes};
+use crate::source;
 
 use anyhow::{anyhow, bail, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use std::collections::HashMap;
+use std::path::PathBuf;
 
-trait ErrAt {
+pub(crate) trait ErrAt {
     fn at(self, source: &str, line: usize) -> Self;
     fn within(self, source: &str) -> Self;
 }
@@ -30,7 +32,7 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
     let mut active_html: Option<(usize, String)> = None; // start, html
 
     for (event, range) in Parser::new(content).into_offset_iter() {
-        log::info!("{event:?}");
+        // log::error!("{event:?}");
         match event {
             // The Html event gets fired for html block start, end and their contents
             // So we need some internal state to keep track if we are inside of a <surfer> block or
@@ -44,7 +46,9 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
                 }
             }
             Event::End(TagEnd::HtmlBlock) => {
-                if let Some((start,html)) = active_html {
+                if let Some((start,html)) = active_html.take() {
+                    let html = html.trim();
+                    //log::error!("ending html block {start} {html}");
                     if html.starts_with("<?") && html.ends_with("?>") { // <? tag options ?>
                         let line = content[..start.min(content.len())]
                             .bytes()
@@ -53,28 +57,48 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
                             + 1;
                         let html = html[2..html.len() - 2].trim();
                         let (tag, options) = html.split_once(char::is_whitespace).unwrap_or((html, ""));
+                        // log::error!("found tag: {tag} {options}");
                         match tag {
                             "surfer" => {
                                 let mut attr = parse_attributes(options).at(source,line)?;
                                 let block_a = block_attr(&mut attr).at(source,line)?;
                                 let surfer_a = surfer_attr(&mut attr).at(source,line)?;
-                                attr.assert_empty()?;
+                                attr.assert_empty().at(source,line)?;
                                 
-                                blocks.push(Block::new(String::new(),line,start,range.end,blocks.len(),block_a,true,vec![Action::Surfer(surfer_a)]));
+                                blocks.push(Block::new(String::new(),None,line,start,range.end,blocks.len(),block_a,vec![Action::Run(surfer_a.main.clone().unwrap_or("main".to_string())),Action::Surfer(surfer_a)]));
                             }
                             "trace" => {
-                                // if block_a.group.is_some() {
-                                //     bail!("Trace blocks should not be included in a group because they introduce code; use parent= instead")
-                                // }
-                                todo!()
+                                let mut attr = parse_attributes(options).at(source,line)?;
+                                let block_a = block_attr(&mut attr).at(source,line)?;
+                                let mut surfer_a = surfer_attr(&mut attr).at(source,line)?;
+                                let trace_a = trace_attr(&mut attr).at(source,line)?;
+                                attr.assert_empty().at(source,line)?;
+
+                                if block_a.group.is_some() {
+                                    bail!("Trace blocks should not be included in a group because they introduce code; use `parent=` instead")
+                                }
+                                
+                                if let Some(vcd) = surfer_a.vcd {
+                                    bail!("Cannot set vcd file when using trace (currently set to {vcd:?})");
+                                }
+                                surfer_a.vcd = Some(PathBuf::from("waveform.vcd"));
+                                
+                                if let Some(main) = surfer_a.main {
+                                    bail!("Cannot set main function when using trace (currently set to {main:?})");
+                                }
+                                surfer_a.main = Some("trace_main".to_string());
+                                
+                                let code = source::trace_code(&surfer_a.signals,&trace_a);
+
+                                blocks.push(Block::new(code,None,line,start,range.end,blocks.len(),block_a,vec![Action::Run("trace_main".to_string()),Action::Surfer(surfer_a)]));
                             }
                             "netlist" => {
                                 let mut attr = parse_attributes(options).at(source,line)?;
                                 let block_a = block_attr(&mut attr).at(source,line)?;
                                 let netlist_a = netlist_attr(&mut attr).at(source,line)?;
-                                attr.assert_empty()?;
-                                
-                                blocks.push(Block::new(String::new(),line,start,range.end,blocks.len(),block_a,true,vec![Action::Netlist(netlist_a)]));
+                                attr.assert_empty().at(source,line)?;
+                                // log::error!("found netlist :D");
+                                blocks.push(Block::new(String::new(),None,line,start,range.end,blocks.len(),block_a,vec![Action::Verilog(netlist_a.top_entity.clone()),Action::Netlist(netlist_a)]));
                             }
                             _ => {}
                         }
@@ -109,6 +133,16 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
                 };
 
                 let block_a = block_attr(&mut attr).at(source,line)?;
+                /*
+                if block_a.trace
+                    trace_a = trace_attr(attr)
+                    trace = Some(trace_a)
+                    block_a.get("main").assert_none("cannot set main function when using trace")
+                    block_a.main, "trace_main")
+                    attr.set("vcd", "waveform.vcd")
+                    attr.set("signals", trace_a.signals.join(";"))
+                    block_a.surfer = block_a.surfer.or(Some("true"))
+                */
                 let code_a = code_attr(&mut attr).at(source,line)?;
                 attr.assert_empty().at(source,line)?;
 
@@ -120,8 +154,31 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
                     actions.push(Action::Run(main))
                 }
 
-                blocks.push(Block::new(code,line,start,range.end,blocks.len(),block_a,false,actions));
-                log::info!("code block: {:?} {:?}",blocks[blocks.len()-1],attr);
+                let (code_exec, tests) = source::split_doctests(&code);
+                let id = blocks.len();
+                blocks.push(Block::new(code_exec.to_string(),Some(code),line,start,range.end,id,block_a,actions));
+
+                // doctest
+                if !tests.is_empty() {
+                    let mut block = Block::new(String::new(),None,line,range.end,range.end,blocks.len(),Attributes::default(),vec![Action::Eval(line,tests)]);
+                    block.parent = Some(id);
+                    blocks.push(block);
+                }
+
+                //simulation
+                /*
+                sim_block = if let Some(trace_a) = trace {
+                    Block::new()
+                } else {
+                    &mut blocks[i]
+                };
+                if block_a.main
+                if surfer {
+
+                }
+                */
+
+                //log::info!("code block: {:?} {:?}",blocks[blocks.len()-1],attr);
             }
             _ => {}
         }
@@ -132,13 +189,31 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
     check_cycles(&blocks).within(source)?;
     set_listings(&mut blocks).within(source)?;
 
+//     for b in &blocks {
+//         log::error!("
+// Block: {} (line {} | {}-{})
+// Parent: {:?}
+// Actions: {:?}
+// Listing: {:?} (part of {:?})
+// Attr: {:?}
+// Code:
+//   {}
+// Visible:
+//   {}
+// ",b.index,b.line,b.start,b.end,b.parent,b.actions,b.listing,b.in_listings,b.attr,b.code.replace("\n","\n  "),b.code_block.as_ref().map_or("-",|v|v).replace("\n","\n  "));
+//     }
+
     Ok(blocks)
 }
 
 fn set_hidden(blocks: &mut Vec<Block>) {
     for b in blocks {
         if let Some(hidden) = b.attr.hidden {
-            b.hidden = hidden;
+            if hidden {
+                b.code_block = None;
+            } else if b.code_block.is_none() {
+                b.code_block = Some(b.code.clone());
+            }
         }
     }
 }
@@ -255,7 +330,7 @@ fn set_listings(blocks: &mut Vec<Block>) -> Result<()> {
     let mut listings = vec![];
     for i in 0..blocks.len() {
         if blocks[i].attr.listing.unwrap_or(good_leaves.contains(&i)) {
-            log::info!("i{} {:?} {:?} {:?}",i,blocks[i].attr.listing_title,blocks[i].attr.group,blocks[i]);
+            // log::info!("i{} {:?} {:?} {:?}",i,blocks[i].attr.listing_title,blocks[i].attr.group,blocks[i]);
             let title = (if let Some(title) = &blocks[i].attr.listing_title {
                 title
             } else {
@@ -300,17 +375,19 @@ pub(crate) fn make_listings(blocks: &[Block]) -> Vec<(String,String,String)> { /
 }
 
 pub(crate) fn make_code(i: usize, blocks: &[Block]) -> String {
-    let mut code = String::new();
+    let mut code = vec![];
     
-    fn _mk_code(j: usize, code: &mut String, blocks: &[Block]) {
+    fn _mk_code<'a>(j: usize, code: &mut Vec<&'a str>, blocks: &'a [Block]) {
         if let Some(p) = blocks[j].parent {
             _mk_code(p, code, blocks);
         }
-        code.push_str(&blocks[j].code);
+        if !blocks[j].code.trim().is_empty() {
+            code.push(&blocks[j].code.trim());
+        }
     }
 
     _mk_code(i, &mut code, &blocks);
-    code
+    code.join("\n\n")
 }
 
 // pub(crate) fn units(blocks: &[Block]) -> Vec<Vec<&Block>> {

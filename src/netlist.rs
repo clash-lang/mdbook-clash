@@ -115,9 +115,6 @@ fn markdown(path: &Path) -> Result<String> {
         fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
     Ok(format!(
         r#"
-
-#### Netlist
-
 <div class="mdbook-clash-netlist" style="background: white; padding: 1rem; overflow-x: auto;">
 {svg}
 </div>

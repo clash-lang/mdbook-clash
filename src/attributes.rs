@@ -1,6 +1,7 @@
 use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::path::PathBuf;
 
 enum ParseState {
     Idle, // waiting for key to start
@@ -133,7 +134,7 @@ impl RawAttributes {
     }
 }
 
-trait ValFromStr {
+pub(crate) trait ValFromStr {
     fn vfrom(x:&str) -> Result<Self> where Self: Sized;
 }
 
@@ -160,6 +161,12 @@ impl ValFromStr for u32 {
     }
 }
 
+impl ValFromStr for PathBuf {
+    fn vfrom(s:&str) -> Result<PathBuf> {
+        Ok(PathBuf::from(s.trim()))
+    }
+}
+
 impl<T: ValFromStr> ValFromStr for Vec<T> {
     fn vfrom(s:&str) -> Result<Vec<T>> {
         Ok(if s.is_empty() {
@@ -173,6 +180,22 @@ impl<T: ValFromStr> ValFromStr for Vec<T> {
         })
     }
 }
+
+
+pub(crate) fn simple_list(s:&str) -> Vec<String> {
+    let s0 = s.replace(';'," ").replace(','," ");
+    let s = s0.trim(); // allow separation by ; or , too
+    if s.is_empty() {
+        vec![]
+    } else {
+        s.split_whitespace()
+            .filter(|x| !x.is_empty())
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+    }
+}
+
+
 
 // fn parse(s: &str) -> Result<(bool,HashMap<String,String>),String> {
 //     let mut attr = parse_attributes(s)?;

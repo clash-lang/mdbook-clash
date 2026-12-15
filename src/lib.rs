@@ -6,6 +6,7 @@ mod doctest;
 mod markdown;
 mod netlist;
 mod processor;
+mod runhs;
 mod source;
 mod synthesis;
 mod shockwaves;

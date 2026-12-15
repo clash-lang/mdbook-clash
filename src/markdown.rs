@@ -1,42 +1,122 @@
-use anyhow::{anyhow, bail, Context, Result};
+use crate::blocks::{
+    self,
+    Block, Attributes, Action,
+    block_attr, code_attr, surfer_attr, trace_attr, netlist_attr,
+};
+use crate::attributes::{RawAttributes, parse_attributes};
+use crate::source;
+
+use anyhow::{anyhow, bail, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
-use std::collections::HashMap;
+use std::path::PathBuf;
 
-#[derive(Clone, Debug)]
-pub(crate) struct Block {
-    pub attrs: Attributes,
-    pub code: String,
-    pub index: usize,
-    pub line: usize,
-    pub start: usize,
-    pub end: usize,
+pub(crate) trait ErrAt {
+    fn at(self, source: &str, line: usize) -> Self;
+    fn within(self, source: &str) -> Self;
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Attributes {
-    pub group: Option<String>,
-    pub top_entity: Option<String>,
-    pub yosys: Vec<String>,
-    pub netlistsvg: bool,
-    pub hidden: bool,
+impl<T> ErrAt for Result<T> {
+    fn at(self, source: &str, line: usize) -> Self {
+        self.map_err(|err| anyhow!("error at {source}:{line}:1: {err}"))
+    }
+    fn within(self, source: &str) -> Self {
+        self.map_err(|err| anyhow!("error in {source}: {err}"))
+    }
 }
+
 
 pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
     let mut blocks = Vec::new();
-    let mut active: Option<(String, usize, String)> = None;
+
+    let mut active_code: Option<(String, usize, String)> = None; // info, start, code
+    let mut active_html: Option<(usize, String)> = None; // start, html
 
     for (event, range) in Parser::new(content).into_offset_iter() {
         match event {
+            // The Html event gets fired for html block start, end and their contents
+            // So we need some internal state to keep track if we are inside of a <surfer> block or
+            // not
+            Event::Start(Tag::HtmlBlock) => {
+                active_html = Some((range.start, String::new()));
+            }
+            Event::Html(raw) => {
+                if let Some((_,ref mut html)) = active_html {
+                    html.push_str(&raw);
+                }
+            }
+            Event::End(TagEnd::HtmlBlock) => {
+                if let Some((start,html)) = active_html.take() {
+                    let html = html.trim();
+
+                    if html.starts_with("<?") && html.ends_with("?>") { // <? tag options ?>
+                        let line = content[..start.min(content.len())]
+                            .bytes()
+                            .filter(|byte| *byte == b'\n')
+                            .count()
+                            + 1;
+                        let html = html[2..html.len() - 2].trim();
+                        let (tag, options) = html.split_once(char::is_whitespace).unwrap_or((html, ""));
+
+                        match tag {
+                            "surfer" => {
+                                let mut attr = parse_attributes(options).at(source,line)?;
+                                let block_a = block_attr(&mut attr).at(source,line)?;
+                                let surfer_a = surfer_attr(&mut attr).at(source,line)?;
+                                attr.assert_empty().at(source,line)?;
+                                
+                                blocks.push(Block::new(String::new(),None,line,start,range.end,blocks.len(),block_a,vec![Action::Run(surfer_a.main.clone().unwrap_or("main".to_string())),Action::Surfer(surfer_a)]));
+                            }
+                            "trace" => {
+                                let mut attr = parse_attributes(options).at(source,line)?;
+                                let block_a = block_attr(&mut attr).at(source,line)?;
+                                let mut surfer_a = surfer_attr(&mut attr).at(source,line)?;
+                                let trace_a = trace_attr(&mut attr).at(source,line)?;
+                                attr.assert_empty().at(source,line)?;
+
+                                if block_a.group.is_some() {
+                                    bail!("Trace blocks should not be included in a group because they introduce code; use `parent=` instead")
+                                }
+                                
+                                if let Some(vcd) = surfer_a.vcd {
+                                    bail!("Cannot set vcd file when using trace (currently set to {vcd:?})");
+                                }
+                                surfer_a.vcd = Some(PathBuf::from("waveform.vcd"));
+                                
+                                if let Some(main) = surfer_a.main {
+                                    bail!("Cannot set main function when using trace (currently set to {main:?})");
+                                }
+                                surfer_a.main = Some("trace_main".to_string());
+                                
+                                let code = source::trace_code(&surfer_a.signals,&trace_a);
+
+                                blocks.push(Block::new(code,None,line,start,range.end,blocks.len(),block_a,vec![Action::Run("trace_main".to_string()),Action::Surfer(surfer_a)]));
+                            }
+                            "netlist" => {
+                                let mut attr = parse_attributes(options).at(source,line)?;
+                                let block_a = block_attr(&mut attr).at(source,line)?;
+                                let netlist_a = netlist_attr(&mut attr).at(source,line)?;
+                                attr.assert_empty().at(source,line)?;
+                                // log::error!("found netlist :D");
+                                blocks.push(Block::new(String::new(),None,line,start,range.end,blocks.len(),block_a,vec![Action::Verilog(netlist_a.top_entity.clone()),Action::Netlist(netlist_a)]));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                active_html = None;
+            }
+
+            // Standard fenced code blocks
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
-                active = Some((info.to_string(), range.start, String::new()));
+                active_code = Some((info.to_string(), range.start, String::new()));
             }
             Event::Text(text) => {
-                if let Some((_, _, code)) = &mut active {
+                if let Some((_, _, code)) = &mut active_code {
                     code.push_str(&text);
                 }
             }
             Event::End(TagEnd::CodeBlock) => {
-                let Some((info, start, code)) = active.take() else {
+                let Some((info, start, code)) = active_code.take() else {
                     continue;
                 };
                 let line = content[..start.min(content.len())]
@@ -44,57 +124,64 @@ pub(crate) fn blocks(content: &str, source: &str) -> Result<Vec<Block>> {
                     .filter(|byte| *byte == b'\n')
                     .count()
                     + 1;
-                let Some(attrs) = attributes(&info).map_err(|error| {
-                    anyhow!("invalid block attributes at {source}:{line}:1: {error}")
-                })?
+                
+                let Some(mut attr) = attributes(&info).at(source,line)?
                 else {
                     continue;
                 };
 
-                if attrs.hidden && attrs.group.is_none() {
-                    bail!("hidden requires group=<identifier> at {source}:{line}:1");
+                let block_a = block_attr(&mut attr).at(source,line)?;
+                let code_a = code_attr(&mut attr).at(source,line)?;
+                attr.assert_empty().at(source,line)?;
+
+                let mut actions = vec![];
+                if let Some(top_entity) = code_a.top_entity {
+                    actions.push(Action::Verilog(top_entity));
                 }
-                if !attrs.yosys.is_empty() && !attrs.netlistsvg {
-                    bail!("yosys=<commands> requires netlistsvg at {source}:{line}:1");
-                }
-                if attrs.netlistsvg && attrs.top_entity.is_none() {
-                    bail!("netlistsvg requires topEntity=<binding> at {source}:{line}:1");
+                if let Some(main) = code_a.main {
+                    actions.push(Action::Run(main))
                 }
 
-                blocks.push(Block {
-                    attrs,
-                    code,
-                    index: blocks.len() + 1,
-                    line,
-                    start,
-                    end: range.end,
-                });
+                let (code_exec, tests) = source::split_doctests(&code);
+                let id = blocks.len();
+                blocks.push(Block::new(code_exec.to_string(),Some(code),line,start,range.end,id,block_a,actions));
+
+                // doctest
+                if !tests.is_empty() {
+                    let mut block = Block::new(String::new(),None,line,range.end,range.end,blocks.len(),Attributes::default(),vec![Action::Eval(line,tests)]);
+                    block.parent = Some(id);
+                    blocks.push(block);
+                }
             }
             _ => {}
         }
     }
 
+    blocks::set_hidden(&mut blocks);
+    blocks::set_parents(&mut blocks).within(source)?;
+    blocks::check_cycles(&blocks).within(source)?;
+    blocks::set_listings(&mut blocks).within(source)?;
+
+//     for b in &blocks {
+//         log::error!("
+// Block: {} (line {} | {}-{})
+// Parent: {:?}
+// Actions: {:?}
+// Listing: {:?} (part of {:?})
+// Attr: {:?}
+// Code:
+//   {}
+// Visible:
+//   {}
+// ",b.index,b.line,b.start,b.end,b.parent,b.actions,b.listing,b.in_listings,b.attr,b.code.replace("\n","\n  "),b.code_block.as_ref().map_or("-",|v|v).replace("\n","\n  "));
+//     }
+
     Ok(blocks)
 }
 
-pub(crate) fn units(blocks: &[Block]) -> Vec<Vec<&Block>> {
-    let mut units = Vec::<Vec<&Block>>::new();
-    let mut groups = HashMap::<&str, usize>::new();
-    for block in blocks {
-        if let Some(group) = block.attrs.group.as_deref() {
-            let index = *groups.entry(group).or_insert_with(|| {
-                units.push(Vec::new());
-                units.len() - 1
-            });
-            units[index].push(block);
-        } else {
-            units.push(vec![block]);
-        }
-    }
-    units
-}
 
-fn attributes(info: &str) -> Result<Option<Attributes>> {
+
+fn attributes(info: &str) -> Result<Option<RawAttributes>> {
     let (language, trailing) = info.split_once(char::is_whitespace).unwrap_or((info, ""));
     let mut prefix = language.split(',');
     let language = prefix.next().unwrap_or_default();
@@ -103,60 +190,13 @@ fn attributes(info: &str) -> Result<Option<Attributes>> {
     if language != "clash" && !values.contains(&"clash") {
         return Ok(None);
     }
-    if language != "haskell" && language != "clash" {
+    if language != "haskell" && language!="hs" && language != "clash" {
         bail!("expected `haskell`, found `{language}`");
     }
     values.retain(|value| *value != "clash");
 
-    let mut attrs = Attributes::default();
-    for value in values
-        .into_iter()
-        .map(str::to_string)
-        .chain(shell_words::split(trailing).context("invalid quoted attribute")?)
-    {
-        if value == "netlistsvg" {
-            if attrs.netlistsvg {
-                bail!("netlistsvg was specified more than once");
-            }
-            attrs.netlistsvg = true;
-        } else if value == "hidden" {
-            if attrs.hidden {
-                bail!("hidden was specified more than once");
-            }
-            attrs.hidden = true;
-        } else if let Some(group) = value.strip_prefix("group=") {
-            if group.is_empty() {
-                bail!("group requires an identifier");
-            }
-            if attrs.group.replace(group.to_string()).is_some() {
-                bail!("group was specified more than once");
-            }
-        } else if let Some(binding) = value.strip_prefix("topEntity=") {
-            if binding.is_empty() {
-                bail!("topEntity requires a binding name");
-            }
-            if attrs.top_entity.replace(binding.to_string()).is_some() {
-                bail!("topEntity was specified more than once");
-            }
-        } else if let Some(commands) = value.strip_prefix("yosys=") {
-            if !attrs.yosys.is_empty() {
-                bail!("yosys was specified more than once");
-            }
-            attrs.yosys = commands
-                .split(';')
-                .map(str::trim)
-                .filter(|command| !command.is_empty())
-                .map(str::to_string)
-                .collect();
-            if attrs.yosys.is_empty() {
-                bail!("yosys requires at least one command");
-            }
-        } else {
-            bail!("unknown attribute `{value}`");
-        }
-    }
-
-    Ok(Some(attrs))
+    let attr = parse_attributes(trailing)?;
+    Ok(Some(attr))
 }
 
 #[cfg(test)]
@@ -181,7 +221,14 @@ double x = x + x
 adder x y = x + y
 ~~~
 "#;
-        let blocks = blocks(content, "chapter.md").unwrap();
+        let blocks: Vec<CodeBlock> = blocks(content, "chapter.md")
+            .unwrap()
+            .into_iter()
+            .map(|block| match block.kind {
+                BlockKind::Code(code_block) => code_block,
+                BlockKind::Surfer(_surfer_block) => panic!("Not a code block!"),
+            })
+            .collect();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].attrs.top_entity, None);
         assert_eq!(blocks[1].attrs.top_entity.as_deref(), Some("adder"));

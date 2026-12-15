@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -17,6 +17,22 @@ pub(crate) fn run(command: &[String], args: &[String]) -> std::io::Result<Output
         .split_first()
         .expect("commands are validated when configuration is loaded");
     Command::new(program).args(prefix).args(args).output()
+}
+
+pub(crate) fn run_in_dir(command: &[String], args: &[String], working_directory: PathBuf) -> std::io::Result<Output> {
+    let (program, prefix) = command
+        .split_first()
+        .expect("commands are validated when configuration is loaded");
+    Command::new(program).args(prefix).args(args).current_dir(working_directory).output()
+}
+
+pub(crate) fn run_and_display(command: &[String], args: &[String], dir: Option<PathBuf>) -> std::io::Result<Output> {
+    let display = display(command, args);
+    log::info!("running {display}");
+    match dir {
+        Some(dir) => run_in_dir(command, args, dir),
+        None => run(command, args),
+    }
 }
 
 pub(crate) fn check(output: Output, action: &str, location: &str) -> Result<()> {
@@ -51,4 +67,17 @@ fn find_on_path(program: &Path) -> Option<PathBuf> {
             .map(|directory| directory.join(program))
             .find(|candidate| candidate.is_file())
     })
+}
+
+pub(crate) trait ExitOk {
+    fn success(self) -> Result<Self> where Self:Sized;
+}
+
+impl ExitOk for Output {
+    fn success(self) -> Result<Self> {
+        if self.status.code() != Some(0) {
+            bail!("Command failed with exit status {}\nSTDOUT:\n{}\nSTERR:\n{}",self.status,String::from_utf8_lossy(&self.stdout),String::from_utf8_lossy(&self.stderr))
+        }
+        Ok(self)
+    }
 }

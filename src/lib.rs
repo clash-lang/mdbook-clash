@@ -1,3 +1,4 @@
+mod attributes;
 mod cache;
 mod command;
 mod config;
@@ -5,8 +6,11 @@ mod doctest;
 mod markdown;
 mod netlist;
 mod processor;
+mod runhs;
 mod source;
 mod synthesis;
+mod shockwaves;
+mod blocks;
 
 use anyhow::Result;
 use config::Config;

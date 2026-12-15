@@ -15,6 +15,10 @@
       flake = false;
     };
 
+    # Custom surfer package with the command-mode
+    # We do not make this follow clash' nixpkgs, as it requires a newer version of rustc
+    surfer.url = "gitlab:jaschutte1/surfer/command-mode";
+
     # Pin one doctest implementation across all supported Clash/GHC pairs. The
     # driver uses its internal parser and runner APIs so Markdown transcripts
     # have the same behavior on every CI lane.
@@ -25,11 +29,18 @@
 
     # Share one package set between the build tools and the selected Clash release.
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+
+    clash-shockwaves = {
+      url = "github:clash-lang/clash-shockwaves";
+      inputs.clash-compiler.follows = "clash-compiler";
+    };
   };
 
   outputs =
     {
       clash-compiler,
+      clash-shockwaves,
+      surfer,
       doctest-src,
       nixpkgs,
       self,
@@ -37,16 +48,44 @@
       ...
     }:
     let
+      systems = [
+        "aarch64-darwin"
+        "aarch64-linux"
+        "x86_64-linux"
+      ];
+
       forAllSystems = nixpkgs.lib.genAttrs (import systems);
 
       mdbookClashOverlay =
         final: _prev:
         let
+          pkgs = pkgsFor final.stdenv.hostPlatform.system;
+
           clashGhcVersion = clash-compiler.ghcVersion.${final.stdenv.hostPlatform.system};
           clashPackages = final."clashPackages-${clashGhcVersion}";
-          clash = clashPackages.clash-ghc;
+          clash = pkgs.stdenv.mkDerivation {
+            name = "clash-wrapped";
+
+            buildCommand = ''
+              mkdir -p $out/bin
+
+              echo '#!${pkgs.bash}/bin/bash' > $out/bin/clash
+              echo '${clashPackages.clash-ghc}/bin/clash -package-db ${ghcWithDoctest}/lib/*/lib/package.conf.d -package clash-shockwaves $@' >> $out/bin/clash
+              chmod +x $out/bin/clash
+
+              echo '#!${pkgs.bash}/bin/bash' > $out/bin/clashi
+              echo '${clashPackages.clash-ghc}/bin/clashi -package-db ${ghcWithDoctest}/lib/*/lib/package.conf.d -package clash-shockwaves $@' >> $out/bin/clashi
+              chmod +x $out/bin/clashi
+            '';
+          };
+          # clash = clashPackages.clash-ghc.ove;
+          shockwaves =
+            clash-shockwaves.packages.${final.stdenv.hostPlatform.system}.${clashGhcVersion}.clash-shockwaves;
           doctest = final.haskell.lib.dontCheck (clashPackages.callCabal2nix "doctest" doctest-src { });
-          ghcWithDoctest = clashPackages.ghcWithPackages (_: [ doctest ]);
+          ghcWithDoctest = clashPackages.ghcWithPackages (_: [
+            doctest
+            shockwaves
+          ]);
           mdbook-clash-doctest = clashPackages.callCabal2nix "mdbook-clash-doctest" ./doctest-driver {
             inherit doctest;
           };
@@ -113,7 +152,8 @@
         let
           pkgs = pkgsFor system;
         in
-        {
+        clash-shockwaves.packages.${system}
+        // {
           default = pkgs.mdbook-clash;
           inherit (pkgs) mdbook-clash mdbook-clash-doctest;
         }
@@ -150,6 +190,7 @@
               pkgs.yosys
               clash
               ghcWithDoctest
+              surfer.packages.${system}.default
             ];
 
             shellHook = ''
@@ -158,6 +199,14 @@
               echo "Build: cargo build"
               echo "Build doctest driver: build-doctest"
               echo "Example: mdbook build example"
+              echo ""
+
+              echo "Installed Surfer translator in $PWD/.surfer/translators"
+              echo "Copy this installation folder ('.surfer/translators') to the root of your mdbook to properly install clash-shockwaves"
+              mkdir -p .surfer
+              ln -s ${clash-shockwaves.packages.${system}.surfer-shockwaves}/lib .surfer/translators
+              ln -s .surfer example-shockwaves/.surfer
+              echo ""
             '';
           };
         }

@@ -1,8 +1,12 @@
 use crate::config::Config;
-use crate::{doctest, markdown, netlist, source, synthesis};
-use anyhow::Result;
+use crate::blocks::{self, Action};
+use crate::{doctest, markdown, netlist, runhs, shockwaves, source, synthesis};
+use crate::markdown::ErrAt;
+
+use anyhow::{bail, Context, Result};
 use mdbook_preprocessor::book::{Book, BookItem, Chapter};
 use std::path::Path;
+use std::fs;
 
 pub(crate) struct Processor {
     pub config: Config,
@@ -10,6 +14,12 @@ pub(crate) struct Processor {
 
 impl Processor {
     pub fn run(&self, book: &mut Book) -> Result<()> {
+        // clear generated folder
+        let gen_dir = self.config.root.join(&self.config.book_source).join("generated");
+        if gen_dir.exists() {
+            fs::remove_dir_all(gen_dir).with_context(|| "Failed to remove `generated` directory")?;
+        }
+
         for item in &mut book.items {
             if let BookItem::Chapter(chapter) = item {
                 self.chapter(chapter)?;
@@ -19,60 +29,104 @@ impl Processor {
     }
 
     fn chapter(&self, chapter: &mut Chapter) -> Result<()> {
-        let path = chapter
+        let rel_path = chapter
             .path
             .as_deref()
             .unwrap_or_else(|| Path::new("<unknown chapter>"));
-        let path = self.config.chapter_path(path);
+        let ch = rel_path.display().to_string();
+        let path = self.config.chapter_path(rel_path);
         let display_path = self.config.display_path(&path);
         let blocks = markdown::blocks(&chapter.content, &display_path)?;
 
-        let mut edits = Vec::new();
-        let mut listings = Vec::new();
-        for unit in markdown::units(&blocks) {
-            doctest::run(&self.config, &path, &unit)?;
-            let definitions = source::assemble(&unit);
-            let listing_link = unit[0].attrs.group.as_deref().map(|group| {
-                let anchor = format!("mdbook-clash-listing-{}", listings.len() + 1);
-                listings.push(source::listing(&anchor, group, &definitions));
-                format!("\n\n[View full listing](#{anchor})\n")
-            });
+        let listings = blocks::make_listings(&blocks);
 
-            for block in unit {
-                let addition = if let Some(top_entity) = block.attrs.top_entity.as_deref() {
-                    let output =
-                        synthesis::run(&self.config, &path, block, &definitions, top_entity)?;
-                    if block.attrs.netlistsvg {
-                        netlist::run(&self.config, &path, block, &output)?
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                };
-                if block.attrs.hidden {
-                    edits.push((block.start, block.end, addition));
-                } else {
-                    let replacement = format!(
-                        "{}{}",
-                        listing_link.as_deref().unwrap_or_default(),
-                        addition
-                    );
-                    if !replacement.is_empty() {
-                        edits.push((block.end, block.end, replacement));
-                    }
+        let mut edits = Vec::new();
+        for i in 0..blocks.len() {
+            //if blocks[i].actions.is_empty() {continue};
+
+            let code = blocks::assemble_code(i,&blocks);
+
+            let mut main_output = None;
+            let mut synthesis_output = None;
+
+            let mut additions = vec![];
+            if let Some(code) = &blocks[i].code_block {
+                additions.push(source::code(code));
+                for (anchor,title) in &blocks[i].in_listings {
+                    // log::warn!("View listing {title} (#{anchor})");
+                    let md_link = format!("\n\n<p class=\"link-to-full-listing\"><a href=\"#{anchor}\">View listing <code>{title}</code></a></p>\n");
+                    additions.push(md_link);
                 }
             }
+
+            for action in &blocks[i].actions {
+                match action {
+                    //Action::Build => todo!(), // compile the code, but do not run it
+                    Action::Run(main) => { // compile and run a main function
+                        main_output = Some(runhs::run(&self.config, &path, blocks[i].line, main, &blocks::assemble_code(i,&blocks)).at(&ch,blocks[i].line)?);
+                    }
+                    Action::Eval(line,tests) => { // doctest
+                        doctest::run(
+                            &self.config,
+                            &path,
+                            *line,
+                            blocks::assemble_code(i,&blocks),
+                            tests
+                        ).at(&ch,blocks[i].line)?;
+                    }
+                    Action::Verilog(top_entity) => { // create verilog
+                        synthesis_output = Some(synthesis::run(
+                            &self.config,
+                            &path,
+                            &blocks[i],
+                            &code,
+                            top_entity,
+                        ).at(&ch,blocks[i].line)?);
+                    }
+                    Action::Surfer(attr) => { // run main function and run surfer on created vcd file
+                        let Some(main_output) = &main_output else {
+                            bail!("Cannot run surfer without first running a main function")
+                        };
+                        let output = shockwaves::run(
+                            &self.config,
+                            &path,
+                            blocks[i].line,
+                            attr,
+                            main_output,
+                        ).at(&ch,blocks[i].line)?;
+
+                        let md = shockwaves::markdown(&self.config, rel_path, &output).at(&ch,blocks[i].line)?;
+                        additions.push(md);
+                    }
+                    Action::Netlist(attr) => { // synthesize and create a netlist image
+                        let Some(synthesis_output) = &synthesis_output else {
+                            bail!("Cannot run netlist without first running Verilog synthesis")
+                        };
+                        let md = netlist::run(
+                            &self.config,
+                            &path,
+                            &blocks[i],
+                            attr,
+                            synthesis_output,
+                        ).at(&ch,blocks[i].line)?;
+                        additions.push(md);
+                    },
+                }
+            }
+
+            let rendered_md = additions.join("");
+            edits.push((i,blocks[i].start, blocks[i].end, rendered_md))
         }
 
         edits.sort_by_key(|edit| edit.0);
-        for (start, end, replacement) in edits.into_iter().rev() {
+        for (_, start, end, replacement) in edits.into_iter().rev() {
+            // log::warn!("replace {start}-{end} with {replacement}");
             chapter.content.replace_range(start..end, &replacement);
         }
         if !listings.is_empty() {
             chapter.content.push_str("\n\n## Full code listings\n");
-            for listing in listings {
-                chapter.content.push_str(&listing);
+            for (anchor, title, source) in &listings {
+                chapter.content.push_str(&source::listing(anchor, title, source));
             }
         }
 

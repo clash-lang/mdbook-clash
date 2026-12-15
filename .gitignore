@@ -1,6 +1,13 @@
 /target/
 /example/book/
 /example/mdbook-clash-work/
+/example/src/generated
 /mdbook-clash-work/
 /.dev-bin/
 /doctest-driver/dist-newstyle/
+/.direnv
+/.envrc
+/example-shockwaves/book
+/.surfer
+/example-shockwaves/mdbook-clash-work
+/example-shockwaves/src/generated

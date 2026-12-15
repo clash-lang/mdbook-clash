@@ -1,7 +1,7 @@
 use crate::cache;
 use crate::command;
 use crate::config::Config;
-use crate::markdown::Block;
+use crate::blocks::{Block, NetlistAttributes};
 use crate::synthesis;
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -11,6 +11,7 @@ pub(crate) fn run(
     config: &Config,
     chapter: &Path,
     block: &Block,
+    attr: &NetlistAttributes,
     synthesis: &synthesis::Output,
 ) -> Result<String> {
     let key = cache::key(
@@ -20,7 +21,7 @@ pub(crate) fn run(
             "synthesis": synthesis.cache_key,
             "synthesis_output": synthesis.output_hash,
             "top_component": synthesis.top_component,
-            "yosys_commands": block.attrs.yosys,
+            "yosys_commands": attr.yosys,
             "yosys": config.yosys_cmd,
             "yosys_fingerprint": command::fingerprint(&config.yosys_cmd)?,
             "netlistsvg": config.netlistsvg_cmd,
@@ -56,7 +57,7 @@ pub(crate) fn run(
     fs::write(
         &script_path,
         yosys_script(
-            &block.attrs.yosys,
+            &attr.yosys,
             &verilog,
             &synthesis.top_component,
             &json_path,
@@ -114,9 +115,6 @@ fn markdown(path: &Path) -> Result<String> {
         fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
     Ok(format!(
         r#"
-
-#### Netlist
-
 <div class="mdbook-clash-netlist" style="background: white; padding: 1rem; overflow-x: auto;">
 {svg}
 </div>

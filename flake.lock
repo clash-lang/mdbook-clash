@@ -40,11 +40,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796213813,
-        "narHash": "sha256-r2yS3UGdisDETSxHs6pil1Q7I9o8Dcp7RmRBHd0xjcg=",
+        "lastModified": 1797004006,
+        "narHash": "sha256-i36xwNzX8b7yTTAutJ+4Vxn0QHXNHNj4q2A6vAXRTxY=",
         "owner": "clash-lang",
         "repo": "clash-shockwaves",
-        "rev": "2a451e19563be47b81d3cc2be614c4ff0cdfcb00",
+        "rev": "592c0b7912adbfb23ef5ce864e1212214e787261",
         "type": "github"
       },
       "original": {
@@ -121,7 +121,7 @@
     },
     "flake-utils_3": {
       "inputs": {
-        "systems": "systems_3"
+        "systems": "systems_2"
       },
       "locked": {
         "lastModified": 1731533236,
@@ -238,12 +238,9 @@
         "clash-compiler": "clash-compiler",
         "clash-shockwaves": "clash-shockwaves",
         "doctest-src": "doctest-src",
-        "nixpkgs": [
-          "clash-compiler",
-          "nixpkgs"
-        ],
-        "systems": "systems_2",
-        "surfer": "surfer"
+        "nixpkgs": "nixpkgs",
+        "surfer": "surfer",
+        "systems": "systems_3"
       }
     },
     "surfer": {
@@ -282,18 +279,6 @@
       }
     },
     "systems_2": {
-      "flake": false,
-      "locked": {
-        "path": "./nix/systems",
-        "type": "path"
-      },
-      "original": {
-        "path": "./nix/systems",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "systems_3": {
       "locked": {
         "lastModified": 1681028828,
         "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
@@ -307,6 +292,18 @@
         "repo": "default",
         "type": "github"
       }
+    },
+    "systems_3": {
+      "flake": false,
+      "locked": {
+        "path": "./nix/systems",
+        "type": "path"
+      },
+      "original": {
+        "path": "./nix/systems",
+        "type": "path"
+      },
+      "parent": []
     }
   },
   "root": "root",

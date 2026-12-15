@@ -3,6 +3,7 @@ use crate::attributes::{RawAttributes, simple_list};
 use crate::source;
 use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Standard 'block' of *something*, this may be a code block, or a custom HTML tag
@@ -19,7 +20,7 @@ pub(crate) struct Block {
 
     // structure
     pub parent: Option<usize>, // index of the parent block, if any
-    pub index: usize,
+    //pub index: usize,
 
     // what to do with this block
     pub generated: bool, // whether to tread this block as generated code
@@ -31,7 +32,7 @@ pub(crate) struct Block {
 }
 
 impl Block {
-    pub fn new(code: String, code_block: Option<String>, line: usize, start: usize, end: usize, index: usize, attr: Attributes, actions: Vec<Action>) -> Self {
+    pub fn new(code: String, code_block: Option<String>, line: usize, start: usize, end: usize, _index: usize, attr: Attributes, actions: Vec<Action>) -> Self {
         // log::warn!("new block with code:\n{code}");
         let generated = code_block.is_none();
         //let x = 
@@ -41,7 +42,7 @@ impl Block {
             line,
             start,
             end,
-            index,
+            //index,
             parent: None,
             attr,
             generated,
@@ -58,7 +59,7 @@ impl Block {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
-    Compile, // compile but do not run anything
+    //Build, // compile but do not run anything
     Run(String), // run a function (probably main)
     Eval(usize,Vec<source::DocTest>), // evaluate an expression at a line number and match against the result
     Verilog(String), // compile to verilog
@@ -76,12 +77,6 @@ pub(crate) struct Attributes {
     pub group: Option<String>,
     pub id: Option<String>,
     pub parent: Option<String>,
-        /// Specify the Clash top entity
-        // pub top_entity: Option<String>,
-        // /// A list of arguments passed to yosys
-        // pub yosys: Vec<String>,
-        // /// Wether or not to generate a netlist image using netlistsvg
-        // pub netlistsvg: bool,
     /// Wether or not to show this code segment, useful for hiding boilerplate the user already
     /// knows.
     pub hidden: Option<bool>,
@@ -181,3 +176,187 @@ pub(crate) fn netlist_attr(attr: &mut RawAttributes) -> Result<NetlistAttributes
     })
 }
 
+
+pub(crate) fn set_hidden(blocks: &mut Vec<Block>) {
+    for b in blocks {
+        if let Some(hidden) = b.attr.hidden {
+            if hidden {
+                b.code_block = None;
+            } else if b.code_block.is_none() {
+                b.code_block = Some(b.code.clone());
+            }
+        }
+    }
+}
+
+pub(crate) fn set_parents(blocks: &mut Vec<Block>) -> Result<()> {
+    let mut groups: HashMap<String,usize> = HashMap::new(); // latest within group
+    let mut ids: HashMap<String,usize> = HashMap::new(); // block with that id
+
+    // find the parent of each block
+    for i in 0..blocks.len() {
+        let mut parents: Vec<usize> = blocks[i].parent.iter().map(|p|*p).collect();
+
+        // find previous block in group
+        if let Some(g) = &blocks[i].attr.group {
+            if let Some(j) = groups.get(g) {
+                parents.push(*j)
+            }
+            // register as last block of group
+            groups.insert(g.to_string(),i);
+        }
+
+        // find explicit parent
+        if let Some(p) = &blocks[i].attr.parent {
+            if p.starts_with("#") { // id
+                let p = &p[1..];
+                match ids.get(p) {
+                    Some(j) => parents.push(*j),
+                    None => {
+                        bail!("Could not find block with id {p} as parent for block {i}")
+                    }
+                }
+            } else {
+                match groups.get(p) {
+                    Some(j) => parents.push(*j),
+                    None => {
+                        bail!("Could not find group {p} as parent for block {i}")
+                    }
+                }
+            }
+        }
+        // set the parent
+        if parents.len()>1 {
+            bail!("Multiple parents set for block {i} with group {:?} and parent {:?}",blocks[i].attr.group,blocks[i].attr.parent)
+        }
+        if parents.len()==1 {
+            blocks[i].parent=Some(parents[0])
+        }
+
+        // register ids
+        if let Some(id) = &blocks[i].attr.id {
+            match ids.get(id) {
+                None => {ids.insert(id.to_string(),i);}
+                _ => {
+                    bail!("Block id {id} used multiple times")
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_cycles(blocks: &Vec<Block>) -> Result<()> {
+    let mut pass = vec![usize::MAX; blocks.len()];
+    for i in 0..blocks.len() {
+        let mut c = i;
+        loop {
+            if pass[c] == i { // already visited this pass -> loop
+                bail!("Found cyclical dependency for block {i}");
+            }
+            if pass[c] != usize::MAX { // already visited in another pass -> ok
+                break;
+            }
+            pass[c] = i; // visit for the first time
+            let Some(p) = blocks[c].parent else {break}; // move to parent
+            c = p;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn set_listings(blocks: &mut Vec<Block>) -> Result<()> {
+    // First, we need to figure out which blocks get listings by default.
+    // We take the last blocks that are human-written, i.e. we look at all automatically
+    // genererated leaves, prune those, and then look at the remaining leaves.
+    // Do not create listings for blocks without parents.
+
+    let mut dep = vec![0; blocks.len()]; // number of blocks dependent on this block
+    for b in &*blocks {
+        if let Some(p) = b.parent {
+            dep[p] += 1;
+        }
+    }
+
+    let mut leaves = vec![];
+    let mut good_leaves = vec![];
+    for i in 0..blocks.len() {
+        if dep[i]==0 {
+            leaves.push(i);
+        }
+    }
+    while let Some(i) = leaves.pop() {
+        if blocks[i].generated {
+            if let Some(p) = blocks[i].parent {
+                dep[p] -= 1;
+                if dep[p]==0 {
+                    leaves.push(p);
+                }
+            }
+        } else if blocks[i].parent.is_some() { // skip blocks if they are not part of a bigger script
+            good_leaves.push(i);
+        }
+    }
+
+    let mut listings = vec![];
+    for i in 0..blocks.len() {
+        if blocks[i].attr.listing.unwrap_or(good_leaves.contains(&i)) {
+            // log::info!("i{} {:?} {:?} {:?}",i,blocks[i].attr.listing_title,blocks[i].attr.group,blocks[i]);
+            let title = (if let Some(title) = &blocks[i].attr.listing_title {
+                title
+            } else {
+                if let Some(id) = &blocks[i].attr.id {
+                    id
+                } else if let Some(g) = &blocks[i].attr.group {
+                    g
+                } else {
+                    bail!("Could not find a name for the listing of block {i}");
+                }
+            }).clone();
+            let anchor = format!("mdbook-clash-listing-{}", listings.len());
+            blocks[i].listing = Some((anchor.clone(),title.clone()));
+            
+            // check uniqueness
+            if listings.contains(&title) {
+                bail!("Two listings use the same name: {title}")
+            }
+            listings.push(title.clone());
+
+            // register with ancestors
+            let mut c = i;
+            loop {
+                blocks[c].in_listings.push((anchor.clone(),title.clone()));
+                let Some(p) = blocks[c].parent else {break};
+                c = p;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn make_listings(blocks: &[Block]) -> Vec<(String,String,String)> { // anchor, title, code
+    let mut listings = vec![];
+    for i in 0..blocks.len() {
+        if let Some((anchor,title)) = &blocks[i].listing {
+            let code = assemble_code(i,&blocks);
+            listings.push((anchor.clone(),title.clone(),code));
+        }
+    }
+    listings
+}
+
+pub(crate) fn assemble_code(i: usize, blocks: &[Block]) -> String {
+    let mut code = vec![];
+    
+    fn _mk_code<'a>(j: usize, code: &mut Vec<&'a str>, blocks: &'a [Block]) {
+        if let Some(p) = blocks[j].parent {
+            _mk_code(p, code, blocks);
+        }
+        if !blocks[j].code.trim().is_empty() {
+            code.push(&blocks[j].code.trim());
+        }
+    }
+
+    _mk_code(i, &mut code, &blocks);
+    code.join("\n\n")
+}

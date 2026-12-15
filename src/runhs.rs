@@ -83,8 +83,8 @@ pub(crate) fn run(
         bin_exec.display().to_string(),
     ]);
 
-    command::run_and_display(&config.clash_cmd, &clash_args, None)?.exit_ok()?;
-    command::run_and_display(&vec![bin_exec.display().to_string()], &[], Some(run_dir.clone()))?.exit_ok()?;
+    command::run_and_display(&config.clash_cmd, &clash_args, None)?.success()?;
+    command::run_and_display(&vec![bin_exec.display().to_string()], &[], Some(run_dir.clone()))?.success()?;
 
     cache::commit(config, &directory, "main", &cache_key)?;
     let output_hash = cache::directory_hash(&run_dir)?;

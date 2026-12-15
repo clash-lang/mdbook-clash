@@ -194,23 +194,3 @@ pub(crate) fn simple_list(s:&str) -> Vec<String> {
             .collect::<Vec<_>>()
     }
 }
-
-
-
-// fn parse(s: &str) -> Result<(bool,HashMap<String,String>),String> {
-//     let mut attr = parse_attributes(s)?;
-    
-//     println!("{attr:?}");
-    
-//     let hidden = attr.get_val("hidden")?.unwrap_or(false);
-//     let words = attr.get_val("y")?.unwrap_or(vec![]);
-    
-//     println!("{words:?}");
-    
-//     Ok((hidden,attr))
-// }
-
-// fn main() {
-//     let res = parse("hidden x=5 y=\"Hello World\" z=\"quote:\\\"\"");
-//     println!("{res:?}")
-// }

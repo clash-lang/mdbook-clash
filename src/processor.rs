@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::blocks::{Action};
+use crate::blocks::{self, Action};
 use crate::{doctest, markdown, netlist, runhs, shockwaves, source, synthesis};
 use crate::markdown::ErrAt;
 
@@ -38,13 +38,13 @@ impl Processor {
         let display_path = self.config.display_path(&path);
         let blocks = markdown::blocks(&chapter.content, &display_path)?;
 
-        let listings = markdown::make_listings(&blocks);
+        let listings = blocks::make_listings(&blocks);
 
         let mut edits = Vec::new();
         for i in 0..blocks.len() {
             //if blocks[i].actions.is_empty() {continue};
 
-            let code = markdown::make_code(i,&blocks);
+            let code = blocks::assemble_code(i,&blocks);
 
             let mut main_output = None;
             let mut synthesis_output = None;
@@ -61,16 +61,16 @@ impl Processor {
 
             for action in &blocks[i].actions {
                 match action {
-                    Action::Compile => todo!(), // compile the code, but do not run it
+                    //Action::Build => todo!(), // compile the code, but do not run it
                     Action::Run(main) => { // compile and run a main function
-                        main_output = Some(runhs::run(&self.config, &path, blocks[i].line, main, &markdown::make_code(i,&blocks)).at(&ch,blocks[i].line)?);
+                        main_output = Some(runhs::run(&self.config, &path, blocks[i].line, main, &blocks::assemble_code(i,&blocks)).at(&ch,blocks[i].line)?);
                     }
                     Action::Eval(line,tests) => { // doctest
                         doctest::run(
                             &self.config,
                             &path,
                             *line,
-                            markdown::make_code(i,&blocks),
+                            blocks::assemble_code(i,&blocks),
                             tests
                         ).at(&ch,blocks[i].line)?;
                     }

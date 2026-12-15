@@ -70,11 +70,11 @@ fn find_on_path(program: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) trait ExitOk {
-    fn exit_ok(self) -> Result<Self> where Self:Sized;
+    fn success(self) -> Result<Self> where Self:Sized;
 }
 
 impl ExitOk for Output {
-    fn exit_ok(self) -> Result<Self> {
+    fn success(self) -> Result<Self> {
         if self.status.code() != Some(0) {
             bail!("Command failed with exit status {}\nSTDOUT:\n{}\nSTERR:\n{}",self.status,String::from_utf8_lossy(&self.stdout),String::from_utf8_lossy(&self.stderr))
         }

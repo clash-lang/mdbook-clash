@@ -22,17 +22,6 @@ impl OutputImage {
             resolution: (width, height),
         }
     }
-
-    // pub fn markdown(&self, config: &Config, cache_key: &str) -> String {
-    //     let directory = cache::directory(config, "shockwaves", cache_key);
-    //     let image_path = directory.join(&self.file_path);
-    //     format!(
-    //         r#"<img src="{}" width="{}" height="{}">"#,
-    //         image_path.display().to_string(),
-    //         self.resolution.0,
-    //         self.resolution.1
-    //     )
-    // }
 }
 
 #[derive(Debug)]
@@ -51,6 +40,7 @@ pub(crate) fn run(
     // Check if the shockwaves library is installed in the mdbook directory, if it is not then error
     // By enforcing that the wasm version is in the project root, we prevent cases where individual
     // people have different libraries installed
+
     // if let Err(e) = std::fs::read(".surfer/translators/surfer_shockwaves.wasm") { //TODO surfer can find it, so this link is probably relative to the wrong place
     //     let e: anyhow::Error = e.into();
     //     return Err(
@@ -65,7 +55,7 @@ pub(crate) fn run(
             "main": main.cache_key,
             "main_output": main.output_hash,
             "attributes": attr,
-            "surfer": config.clash_cmd, // TODO this seems incorrect
+            "surfer": config.surfer_cmd,
             "surfer_fingerprint": command::fingerprint(&config.surfer_cmd)?,
         }),
     )?;
@@ -74,9 +64,6 @@ pub(crate) fn run(
     let _lock = cache::lock(&directory)?;
 
     let vcd = main.run_dir.join(attr.vcd.clone().unwrap_or_else(|| PathBuf::from("waveform.vcd")));
-    // TODO: we don't do much of anything with the json, although the plugin needs it
-    // Maybe we should add a check to see if it's there?
-    // let _shockwaves_json = shockwaves_vcd.(transform to json);
     let image_dir = directory.join("images");
     let output_image = image_dir.join("render.png");
 
@@ -97,6 +84,11 @@ pub(crate) fn run(
     if !vcd.exists() {
         bail!("VCD file does not exist")
     }
+    let mut json = vcd.clone();
+    json.set_extension("json");
+    if !json.exists() {
+        bail!(format!("Shockwaves JSON file does not exist"))
+    }
 
     fs::create_dir_all(&image_dir)
         .with_context(|| format!("failed to create image directory"))?;
@@ -110,7 +102,7 @@ pub(crate) fn run(
             (attr.override_default_style == true)
                 .then_some("")
                 .unwrap_or(default_styling),
-            //0, // TODO: attr.cycle_end - shockwaves.cycle_start - 1, // questionable practices :/
+            // TODO: provide way to set time window
             attr.surfer_batch.join(";"),
             attr.width,
             attr.height,
@@ -119,7 +111,7 @@ pub(crate) fn run(
         "oneshot".to_string(),
     ];
 
-    command::run_and_display(&config.surfer_cmd, &surfer_args, None)?.exit_ok()?;
+    command::run_and_display(&config.surfer_cmd, &surfer_args, None)?.success()?;
 
     if !output_image.exists() {
         bail!("Failed to generate waveform image")

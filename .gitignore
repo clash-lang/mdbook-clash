@@ -1,6 +1,7 @@
 /target/
 /example/book/
 /example/mdbook-clash-work/
+/example/src/generated
 /mdbook-clash-work/
 /.dev-bin/
 /doctest-driver/dist-newstyle/
@@ -9,4 +10,4 @@
 /example-shockwaves/book
 /.surfer
 /example-shockwaves/mdbook-clash-work
-/example0shockwaves/src/generated
+/example-shockwaves/src/generated

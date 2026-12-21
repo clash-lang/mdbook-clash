@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{bail, Context, Result};
 use base64::Engine;
-use std::io::Result as IoResult;
+use std::{io::Result as IoResult, path::PathBuf};
 use std::{fs, path::Path};
 
 #[derive(Debug)]
@@ -82,7 +82,10 @@ pub(crate) fn run(
     let directory = cache::directory(config, "shockwaves", &cache_key);
     let _lock = cache::lock(&directory)?;
     let bin_dir = directory.join("bin");
-    let shockwaves_vcd = bin_dir.join("waveform.vcd");
+    let shockwaves_vcd = match &shockwaves.generator_out_vcd {
+        Some(out_path) => bin_dir.join(out_path),
+        None => bin_dir.join("waveform.vcd"),
+    };
     // TODO: we don't do much of anything with the json, although the plugin needs it
     // Maybe we should add a check to see if it's there?
     let _shockwaves_json = bin_dir.join("waveform.json");
@@ -120,7 +123,10 @@ pub(crate) fn run(
     clash_args.extend([
         module_path.display().to_string(),
         "-main-is".to_string(),
-        format!("{}.main{}", module, block.index),
+        match shockwaves.generator_main.clone() {
+            Some(main) => format!("{}.{}", module, main),
+            None => format!("{}.main{}", module, block.index),
+        },
         "-outputdir".to_string(),
         bin_dir.display().to_string(),
         "-o".to_string(),

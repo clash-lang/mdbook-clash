@@ -154,3 +154,38 @@ well as at which cycle. Take the `incrementing` signal at cycles 15 to 30.
     height = 150
     signals = incrementing
 </surfer>
+
+This waveform is generated without using the default VCD generator:
+
+```haskell,clash group=surfer_custom
+module Reproducer where
+
+import Clash.Prelude
+import qualified Clash.Shockwaves
+import qualified Data.Text.IO
+
+test :: Signal System (Maybe (Unsigned 7))
+test = pure $ Just 88
+
+demo :: IO ()
+demo = do
+  let test_signal = exposeClockResetEnable test systemClockGen systemResetGen enableGen
+
+  vcddata <- Clash.Shockwaves.dumpVCD (15, 30) (bundle (Clash.Shockwaves.traceSignal "test" test_signal)) [ "test" ]
+  case vcddata of
+    Left msg -> error msg
+    Right (vcd, meta) -> do
+      Data.Text.IO.writeFile         "custom_waveform.vcd"  vcd
+      Clash.Shockwaves.writeFileJSON "waveform.json" meta
+
+```
+
+<surfer>
+    group = surfer_custom
+    cycle_start = 15
+    cycle_end = 30
+    width = 800
+    height = 150
+    generator_main = demo
+    generator_out_vcd = custom_waveform.vcd
+</surfer>

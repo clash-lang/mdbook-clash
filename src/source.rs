@@ -30,6 +30,11 @@ pub(crate) fn doctest(code: &str) -> Doctest<'_> {
 
 pub(crate) fn suffix_shockwave_main(block: &Block) -> Option<String> {
     if let BlockKind::Surfer(shockwaves) = &block.kind {
+        // If we override the main, then do bother generating one
+        if shockwaves.generator_main.is_some() {
+            return None
+        }
+
         // TODO: support explicit CRE signals
         let cycle_start = shockwaves.cycle_start;
         let cycle_end = shockwaves.cycle_end;

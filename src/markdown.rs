@@ -213,6 +213,12 @@ fn surfer_block(
             SurferBlockProperty::OverrideDefaultStyle => {
                 builder.with_override_default_style(parse_bool!("override_default_style", value))
             }
+            SurferBlockProperty::GeneratorMain => {
+                builder.with_generator_main(Some(value.to_string()))
+            }
+            SurferBlockProperty::GeneratorOutVcd => {
+                builder.with_generator_out_vcd(Some(value.to_string()))
+            }
         })
     })
 }

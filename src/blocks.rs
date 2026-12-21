@@ -99,7 +99,9 @@ auto_builder!(
         height (u32) required("Do not know image height"),
         signals (Vec<String>) warn("No signals specified to monitor, an empty image will be generated"),
         surfer_batch (Vec<String>),
-        override_default_style (Option<bool>)
+        override_default_style (Option<bool>),
+        generator_main (Option<String>),
+        generator_out_vcd (Option<String>)
 );
 
 impl SurferBlockBuilder {

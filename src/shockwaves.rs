@@ -5,6 +5,8 @@ use crate::{
     source,
 };
 use anyhow::{bail, Context, Result};
+use base64::Engine;
+use std::io::Result as IoResult;
 use std::{fs, path::Path};
 
 #[derive(Debug)]
@@ -21,15 +23,19 @@ impl OutputImage {
         }
     }
 
-    pub fn markdown(&self, config: &Config, cache_key: &str) -> String {
+    pub fn markdown(&self, config: &Config, cache_key: &str) -> IoResult<String> {
         let directory = cache::directory(config, "shockwaves", cache_key);
-        let image_path = directory.join(&self.file_path);
-        format!(
+        let source_path = directory.join(&self.file_path);
+        let image_data = fs::read(source_path)?;
+        let encoder_engine = base64::engine::general_purpose::STANDARD;
+        let base64_encoded = encoder_engine.encode(image_data);
+
+        Ok(format!(
             r#"<img src="{}" width="{}" height="{}">"#,
-            image_path.display().to_string(),
+            format!("data:image/png;base64,{base64_encoded}"),
             self.resolution.0,
             self.resolution.1
-        )
+        ))
     }
 }
 
@@ -143,18 +149,20 @@ pub(crate) fn run(
     command::run_and_display(&config.surfer_cmd, &surfer_args, None)?;
 
     cache::commit(config, &directory, "shockwaves", &cache_key)?;
+
     Ok(Output {
         cache_key,
         images: vec![OutputImage::new(shockwaves.width, shockwaves.height)],
     })
 }
 
-pub(crate) fn markdown(config: &Config, output: &Output) -> String {
+/// Render the markdown for a particular shockwaves block
+pub(crate) fn markdown(config: &Config, output: &Output) -> IoResult<String> {
     let cache_key = &output.cache_key;
-    output
-        .images
-        .iter()
-        .map(|image| image.markdown(config, cache_key))
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    let mut full_md = String::new();
+    for image in output.images.iter() {
+        full_md.push_str(&image.markdown(config, cache_key)?);
+        full_md.push_str("\n\n");
+    }
+    Ok(full_md)
 }

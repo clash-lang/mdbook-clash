@@ -74,7 +74,7 @@ impl Processor {
                     }
                     BlockKind::Surfer(_surfer_block) => {
                         let output = shockwaves::run(&self.config, &path, block, &definitions)?;
-                        let rendered_md = shockwaves::markdown(&self.config, &output);
+                        let rendered_md = shockwaves::markdown(&self.config, &output)?;
                         edits.push((block.start, block.end, rendered_md))
                     }
                 }

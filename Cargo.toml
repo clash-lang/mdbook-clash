@@ -7,6 +7,7 @@ description = "An mdBook preprocessor for checked Clash examples"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.23.1"
 blake3 = "1"
 env_logger = "0.10"
 fs2 = "0.4"

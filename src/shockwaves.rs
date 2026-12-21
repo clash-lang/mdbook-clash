@@ -74,7 +74,7 @@ pub(crate) fn run(
             "clash": config.clash_cmd,
             "clash_fingerprint": command::fingerprint(&config.clash_cmd)?,
             "clash_args": config.clash_args,
-            "surfer": config.clash_cmd,
+            "surfer": config.surfer_cmd,
             "surfer_fingerprint": command::fingerprint(&config.surfer_cmd)?,
         }),
     )?;

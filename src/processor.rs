@@ -32,11 +32,16 @@ impl Processor {
         for unit in markdown::units(&blocks) {
             doctest::run(&self.config, &path, &unit)?;
             let definitions = source::assemble(&unit);
-            let listing_link = unit[0].attrs.group.as_deref().map(|group| {
-                let anchor = format!("mdbook-clash-listing-{}", listings.len() + 1);
-                listings.push(source::listing(&anchor, group, &definitions));
-                format!("\n\n[View full listing](#{anchor})\n")
-            });
+            let listing_link = unit[0]
+                .attrs
+                .group
+                .as_deref()
+                .filter(|_| self.config.full_code_listings)
+                .map(|group| {
+                    let anchor = format!("mdbook-clash-listing-{}", listings.len() + 1);
+                    listings.push(source::listing(&anchor, group, &definitions));
+                    format!("\n\n[View full listing](#{anchor})\n")
+                });
 
             for block in unit {
                 let addition = if let Some(top_entity) = block.attrs.top_entity.as_deref() {

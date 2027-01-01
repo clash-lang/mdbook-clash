@@ -1205,3 +1205,59 @@ decrement x = x - offset
         assert!(!source.contains(">>>"), "{source}");
     }
 }
+
+#[test]
+fn full_code_listings_can_be_disabled() {
+    let temp = TempDir::new().expect("tempdir");
+    let fake_clash = temp.path().join("fake-clash");
+    write_executable(&fake_clash, "#!/usr/bin/env sh\nexit 0\n");
+    let content = r#"
+```haskell,clash group=counter hidden
+module Counter where
+import Clash.Prelude
+```
+
+```haskell,clash group=counter
+offset :: Unsigned 8
+offset = 1
+```
+"#;
+
+    let mut ctx = make_context(temp.path(), &fake_clash);
+    ctx.config
+        .set("preprocessor.clash.full-code-listings", false)
+        .expect("disable listings");
+    let processed = ClashPreprocessor
+        .run(&ctx, make_book(content))
+        .expect("grouped blocks without listings should succeed");
+    let BookItem::Chapter(chapter) = &processed.items[0] else {
+        panic!("expected processed chapter");
+    };
+    assert!(!chapter.content.contains("View full listing"));
+    assert!(!chapter.content.contains("Full code listings"));
+    assert!(!chapter.content.contains("module Counter where"));
+    assert!(chapter.content.contains("offset = 1"));
+
+    let ctx = make_context(temp.path(), &fake_clash);
+    let processed = ClashPreprocessor
+        .run(&ctx, make_book(content))
+        .expect("grouped blocks with listings should succeed");
+    let BookItem::Chapter(chapter) = &processed.items[0] else {
+        panic!("expected processed chapter");
+    };
+    assert_eq!(chapter.content.matches("[View full listing]").count(), 1);
+    assert!(chapter.content.contains("## Full code listings"));
+
+    let mut ctx = make_context(temp.path(), &fake_clash);
+    ctx.config
+        .set("preprocessor.clash.full-code-listings", "no")
+        .expect("set invalid listings type");
+    let err = ClashPreprocessor
+        .run(&ctx, make_book(content))
+        .expect_err("invalid listings type should fail")
+        .to_string();
+    assert!(
+        err.contains("invalid preprocessor.clash.full-code-listings"),
+        "{err}"
+    );
+}

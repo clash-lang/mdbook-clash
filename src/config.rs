@@ -14,6 +14,7 @@ pub(crate) struct Config {
     pub keep_artifacts: bool,
     pub cache: bool,
     pub cache_key: String,
+    pub full_code_listings: bool,
     pub clash_cmd: Vec<String>,
     pub clash_args: Vec<String>,
     pub doctest_cmd: Vec<String>,
@@ -77,6 +78,11 @@ impl Config {
                 .get::<String>("preprocessor.clash.cache-key")
                 .context("invalid preprocessor.clash.cache-key")?
                 .unwrap_or_default(),
+            full_code_listings: ctx
+                .config
+                .get::<bool>("preprocessor.clash.full-code-listings")
+                .context("invalid preprocessor.clash.full-code-listings")?
+                .unwrap_or(true),
             clash_cmd,
             clash_args: ctx
                 .config

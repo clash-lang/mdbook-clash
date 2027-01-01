@@ -98,6 +98,7 @@ work-dir = "mdbook-clash-work"
 keep-artifacts = false
 cache = true
 cache-key = ""
+full-code-listings = true
 clash-args = ["-fclash-clear"]
 yosys-cmd = ["yosys"]
 netlistsvg-cmd = ["netlistsvg"]
@@ -201,7 +202,10 @@ in the concatenated source. Using `hidden` without `group=...` is an error.
 
 Every visible grouped block links to a complete, copyable Haskell listing at the
 end of the chapter. The listing concatenates the group in chapter order,
-includes hidden source, and removes doctest prompts and expected output.
+includes hidden source, and removes doctest prompts and expected output. Set
+`full-code-listings = false` under `[preprocessor.clash]` to omit the links and
+the `Full code listings` section; grouped blocks are still checked and
+synthesized as before.
 
 Grouped blocks are concatenated without rewriting their Haskell. Put module
 headers, pragmas, and imports in the first block (usually a hidden setup block)
